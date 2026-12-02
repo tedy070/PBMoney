@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eef1f7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="PBMoney">
 <title>PBMoney – Buku Kas Paguyuban Borez</title>
@@ -49,6 +51,11 @@ label{display:block;font-size:12.5px;color:var(--mut);margin:12px 0 5px;font-wei
 #app{max-width:520px;margin:auto;min-height:100%;padding:16px 16px calc(86px + env(safe-area-inset-bottom))}
 #app{position:relative;z-index:1}
 #wm{position:fixed;inset:0;z-index:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:.08}
+#nbn{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top,0px));max-width:496px;margin:0 auto;z-index:900;background:#0b1230;color:#fff;border-radius:16px;padding:12px 16px;box-shadow:0 14px 34px -10px rgba(5,10,40,.6);transform:translateY(-160%);transition:transform .35s cubic-bezier(.2,.9,.3,1);cursor:pointer;display:flex;flex-direction:column;gap:2px}
+#nbn.show{transform:translateY(0)}#nbn b{font-size:14px}#nbn span{font-size:13px;color:#c7d2ee;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bell{position:relative;width:42px;height:42px;border-radius:50%;background:var(--sf);box-shadow:0 1px 0 var(--ln),0 6px 14px -8px rgba(16,32,74,.35);display:grid;place-items:center;flex:none}
+.bell svg{width:22px;height:22px;stroke:var(--pt);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bell i{position:absolute;top:-3px;right:-3px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--out);color:#fff;font:700 11px/19px DM Sans,sans-serif;font-style:normal;text-align:center}
 .rkw{overflow-x:auto;border-radius:var(--r);background:var(--sf);box-shadow:0 1px 0 var(--ln)}
 .rk{border-collapse:collapse;width:100%;font-size:12.5px}.rk th,.rk td{padding:8px 6px;text-align:center;white-space:nowrap}
 .rk th{font-size:11px;color:var(--mut);font-weight:600}
@@ -437,6 +444,7 @@ function applyRemote(v) {
   S.tx = tx; S.members = ms; S.events = evs; S.pengumuman = pgs; S.bendahara = bns; S.struktur = sts; S.periode = meta.periode || ''; S.ttd = toArr(meta.ttd); S.stempel = meta.stempel !== false; S.iuran = meta.iuran || 0; S.name = meta.name || '';
   S.cats = { in: toArr(meta.cats && meta.cats.in), out: toArr(meta.cats && meta.cats.out) };
   remote.meta = ss(metaOf()); loaded = true;
+  if (cloud && !isAdmin && !isSek) ntfDetect();
   if (!$('ov').classList.contains('hide')) dirty = true; else if (view === 'his' && $('hisBody')) hisBody(); else render();
 }
 async function sha(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pbmoney:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
@@ -471,7 +479,7 @@ function txRow(x) {
 function rHome() {
   const m = ym(new Date()), mo = S.tx.filter(x => x.date.startsWith(m)), tin = sum(S.tx, 'in'), tout = sum(S.tx, 'out'), name = isSek ? 'Sekretaris' : isAdmin ? (S.name || 'Pengurus').split(' ')[0] : (memberName || 'Anggota').split(' ')[0];
   const recent = sorted().slice(0, 8);
-  $('v-home').innerHTML = `<div class="top"><div><small>Halo, ${esc(name)}</small><h2>PBMoney</h2></div></div>
+  $('v-home').innerHTML = `<div class="top"><div><small>Halo, ${esc(name)}</small><h2>PBMoney</h2></div>${cloud && !isAdmin && !isSek ? bellHtml() : ''}</div>
   <div class="hero bn"><small>Saldo kas</small><div class="num">${cu(tin - tout, tin - tout < 0 ? 'r' : 'g')}</div>
   <div class="row"><div><small>Masuk ${MON[new Date().getMonth()]}</small><b>${cu(sum(mo, 'in'), 'g')}</b></div><div><small>Keluar ${MON[new Date().getMonth()]}</small><b>${cu(sum(mo, 'out'), 'r')}</b></div></div></div>
   <div class="sec-t"><h3>Transaksi terbaru</h3><a onclick="go('his')">Lihat semua</a></div>
@@ -686,6 +694,7 @@ function rEvt() {
   ${list.length ? list.map(evCard).join('') : `<div class="empty">${empty}</div>`}`;
 }
 function viewEvt(id) {
+  ntfMark('evt', id);
   const e = S.events.find(x => x.id === id); if (!e) return;
   const row = (l, v) => v ? `<div class="tx" style="cursor:default"><div class="m"><small>${l}</small><b style="white-space:normal">${esc(v)}</b></div></div>` : '';
   openOv(`<h3>Detail kegiatan<button onclick="closeOv()" aria-label="Tutup">×</button></h3><div class="card">${row('Kegiatan', e.name)}${row('Tanggal', WD[new Date(e.date + 'T00:00:00').getDay()] + ', ' + fmtDate(e.date))}${row('Waktu', e.time)}${row('Lokasi', e.place)}${row('Perkiraan biaya', e.cost ? rp(e.cost) + (e.rinci ? ' (dari rincian)' : '') : '')}${row('Status', e.done ? 'Selesai' : evUp(e) ? 'Akan datang' : 'Sudah lewat')}${row('Catatan', e.note)}</div>${rinciView(e)}`);
@@ -918,7 +927,7 @@ function annPaste(e) {
   try { if (!document.execCommand('insertHTML', false, waHtml(tx))) document.execCommand('insertText', false, tx); } catch (x) { try { document.execCommand('insertText', false, tx); } catch (y) {} }
 }
 function openAnn(id, k) {
-  k = k || 'ann'; const F = FEED[k], a = feedList(k).find(x => x.id === id); if (!a) return;
+  k = k || 'ann'; ntfMark(k, id); const F = FEED[k], a = feedList(k).find(x => x.id === id); if (!a) return;
   openOv(`<h3 style="align-items:flex-start;gap:10px"><span style="word-break:break-word">${esc(a.title)}</span><button onclick="closeOv()" aria-label="Tutup">×</button></h3>
   <div style="color:var(--mut);font-size:13px;display:flex;align-items:center;gap:6px;margin:-4px 0 12px">${ICO_CAL}Dibuat ${fmtDate(a.date)}</div>
   <div class="card rt" style="padding:14px;word-break:break-word;line-height:1.65">${annHtml(a)}</div>${lampView(a.lamp)}
@@ -1845,6 +1854,101 @@ function rAud() {
   <div class="card">${l.length ? l.map(row).join('') : '<div class="empty">Belum ada perubahan tercatat.</div>'}</div>`;
 }
 
+// ══════════ NOTIFIKASI ══════════
+// Versi gratis tanpa server: notifikasi muncul selama aplikasi masih terbuka atau berjalan di latar belakang.
+// Perangkat penerima membaca perubahan langsung dari database realtime; tidak ada layanan push berbayar.
+const NS_R = 'pbmoney:ntfread', NS_N = 'pbmoney:ntfsent', NS_ON = 'pbmoney:ntfon';
+const NLAB = { ann: 'Pengumuman', ben: 'Info Bendahara', evt: 'Kegiatan' };
+const ls = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const nget = k => { try { return new Set(JSON.parse(ls(k) || 'null') || []); } catch (e) { return new Set(); } };
+const nset = (k, st) => { try { localStorage.setItem(k, JSON.stringify([...st].slice(-400))); } catch (e) {} };
+const nkey = (k, id) => k + ':' + id;
+const ntfItems = () => [].concat(
+  S.pengumuman.map(a => ({ k: 'ann', id: a.id, title: a.title, date: a.date })),
+  S.bendahara.map(a => ({ k: 'ben', id: a.id, title: a.title, date: a.date })),
+  S.events.map(a => ({ k: 'evt', id: a.id, title: a.name, date: a.date }))).sort((a, b) => b.id - a.id);
+const ntfText = i => i.k === 'evt' ? { title: 'Kegiatan baru', body: i.title + ' · ' + fmtDate(i.date) } : { title: i.k === 'ben' ? 'Info Bendahara baru' : 'Pengumuman baru', body: i.title };
+const ntfUnread = () => { const r = nget(NS_R); return ntfItems().slice(0, 30).filter(i => !r.has(nkey(i.k, i.id))).length; };
+const BELL = '<svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7.5 2 7.5H4S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>';
+function bellHtml() { const n = ntfUnread(); return `<button class="bell" onclick="openNotif()" aria-label="Notifikasi${n ? ', ' + n + ' belum dibaca' : ''}">${BELL}<i id="bellN" class="${n ? '' : 'hide'}">${n > 9 ? '9+' : n}</i></button>`; }
+function ntfBadge() { const b = $('bellN'); if (!b) return; const n = ntfUnread(); b.textContent = n > 9 ? '9+' : n; b.classList.toggle('hide', !n); }
+function ntfMark(k, id) { if (!cloud || isAdmin || isSek) return; const r = nget(NS_R), s = nget(NS_N), key = nkey(k, +id); if (r.has(key) && s.has(key)) return; r.add(key); s.add(key); nset(NS_R, r); nset(NS_N, s); ntfBadge(); }
+function ntfDetect() {
+  const items = ntfItems(), kf = i => nkey(i.k, i.id);
+  if (ls(NS_N) === null) { const all = new Set(items.map(kf)); nset(NS_N, all); nset(NS_R, all); return; }   // perangkat baru: jangan banjiri notifikasi lama
+  const sent = nget(NS_N), un = items.filter(i => !sent.has(kf(i)));
+  ntfHash();
+  if (!un.length) return;
+  un.forEach(i => sent.add(kf(i))); nset(NS_N, sent);
+  const fresh = un.filter(i => Date.now() - i.id < 3 * 864e5);
+  if (fresh.length) ntfAlert(fresh);
+}
+function ntfAlert(fresh) {
+  const one = fresh.length === 1 ? fresh[0] : null, t = one ? ntfText(one) : { title: 'Pemberitahuan baru', body: fresh.length + ' pemberitahuan belum dibaca' };
+  if (document.visibilityState === 'visible') ntfBanner(t, one);
+  else if (ls(NS_ON) !== '0') ntfSystem(t, one ? nkey(one.k, one.id) : 'multi', one ? { kind: one.k, id: String(one.id) } : {});
+}
+function ntfBanner(t, one) {
+  let b = $('nbn'); if (!b) { b = document.createElement('div'); b.id = 'nbn'; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite'); document.body.appendChild(b); }
+  b.innerHTML = `<b>${esc(t.title)}</b><span>${esc(t.body)}</span>`; b.onclick = () => { b.classList.remove('show'); one ? ntfOpen(one.k, one.id) : openNotif(); };
+  requestAnimationFrame(() => b.classList.add('show')); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), 7000);
+}
+// Notifikasi sistem butuh service worker kecil (sw.js) di Android; tanpa itu dipakai Notification biasa.
+async function swReg() {
+  if (!('serviceWorker' in navigator)) return null;
+  try { return (await navigator.serviceWorker.getRegistration()) || await navigator.serviceWorker.register('sw.js'); } catch (e) { return null; }
+}
+async function ntfSystem(t, tag, data) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const o = { body: t.body, tag, icon: 'icon-192.png', badge: 'icon-192.png', data, vibrate: [120, 60, 120] };
+  try { const reg = await swReg(); if (reg) { await navigator.serviceWorker.ready; return await reg.showNotification(t.title, o); } new Notification(t.title, o); }
+  catch (e) { try { new Notification(t.title, o); } catch (e2) {} }
+}
+function ntfOpen(k, id) {
+  id = +id; ntfMark(k, id);
+  if (!$('ov').classList.contains('hide')) closeOv();
+  setTimeout(() => {
+    if (k === 'evt') S.events.some(e => e.id === id) ? viewEvt(id) : toast('Kegiatan tidak ditemukan.');
+    else feedList(k) && feedList(k).some(a => a.id === id) ? openAnn(id, k) : toast('Pengumuman tidak ditemukan.');
+  }, 30);
+}
+let ntfHashDone = false;
+function ntfHash() { if (ntfHashDone || $('app').classList.contains('hide')) return; const m = /^#(ann|ben|evt)-(\d+)$/.exec(location.hash || ''); if (!m) return; ntfHashDone = true; try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} ntfOpen(m[1], m[2]); }
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const d = e.data && e.data.ntf; if (d) ntfOpen(d.k, d.id); });
+function openNotif() {
+  const r = nget(NS_R), l = ntfItems().slice(0, 30), IC = { ann: ICO_ANN, ben: ICO_BEN, evt: '<svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="15" rx="3" stroke="#fff" stroke-width="2"/><path d="M4 10h16M9 3v4M15 3v4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>' };
+  const row = i => { const un = !r.has(nkey(i.k, i.id)); return `<div class="an" role="button" tabindex="0" onclick="ntfOpen('${i.k}',${i.id})" onkeydown="if(event.key==='Enter')ntfOpen('${i.k}',${i.id})"><div class="ai">${IC[i.k]}</div><div class="m"><b>${NLAB[i.k]}: ${esc(i.title)}</b><small>${i.k === 'evt' ? 'Tanggal ' + fmtDate(i.date) : 'Dibuat ' + fmtDate(i.date)}</small></div>${un ? '<i class="cnt">Baru</i>' : ''}</div>`; };
+  openOv(`<h3>Notifikasi<button onclick="closeOv()" aria-label="Tutup">×</button></h3>
+  ${l.length ? `<div class="card">${l.map(row).join('')}</div><button class="btn sec" style="margin-top:12px" onclick="ntfReadAll()">Tandai semua dibaca</button>` : '<div class="empty">Belum ada pemberitahuan.</div>'}
+  <button class="btn sec" style="margin-top:10px" onclick="openNotifSet()">Pengaturan notifikasi</button>`);
+}
+function ntfReadAll() { const r = nget(NS_R), s = nget(NS_N); ntfItems().forEach(i => { r.add(nkey(i.k, i.id)); s.add(nkey(i.k, i.id)); }); nset(NS_R, r); nset(NS_N, s); ntfBadge(); openNotif(); }
+// ── Pengaturan perangkat ──
+const ntfPerm = () => ('Notification' in window) ? Notification.permission : 'unsupported';
+const ntfOn = () => ntfPerm() === 'granted' && ls(NS_ON) !== '0';
+function ntfShort() { const p = ntfPerm(); return p === 'unsupported' ? 'Tidak didukung' : p === 'denied' ? 'Diblokir' : ntfOn() ? 'Aktif' : 'Mati'; }
+function openNotifSet() {
+  const p = ntfPerm(), on = ntfOn();
+  const msg = p === 'unsupported' ? 'Browser ini belum mendukung notifikasi. Di iPhone: buka lewat Safari → Bagikan → Tambah ke Layar Utama, lalu buka aplikasi dari ikon tersebut.'
+    : p === 'denied' ? 'Notifikasi diblokir untuk situs ini. Buka pengaturan browser, izinkan Notifikasi untuk situs ini, lalu coba lagi.'
+    : !on ? 'Notifikasi mati di perangkat ini. Aktifkan agar mendapat pemberitahuan setiap ada pengumuman, info bendahara, atau kegiatan baru dari pengurus.'
+    : 'Aktif. Notifikasi muncul selama aplikasi masih terbuka atau berjalan di latar belakang. Jika aplikasi sudah ditutup sepenuhnya, pemberitahuan baru akan tampil saat aplikasi dibuka kembali (lihat lonceng di Beranda).';
+  openOv(`<h3>Notifikasi<button onclick="closeOv()" aria-label="Tutup">×</button></h3>
+  <div class="card" style="padding:14px 16px"><b>${ntfShort()}</b><p style="color:var(--mut);font-size:13.5px;margin:6px 0 0;line-height:1.55">${msg}</p></div>
+  <div style="display:grid;gap:8px;margin-top:14px">${p === 'unsupported' || p === 'denied' ? '' : on ? `<button class="btn sec" onclick="disablePush()">Matikan notifikasi</button><button class="btn sec" onclick="ntfTest()">Kirim notifikasi uji ke perangkat ini</button>` : `<button class="btn" onclick="enablePush()">Aktifkan notifikasi</button>`}</div>
+  ${on ? '<p style="color:var(--mut);font-size:12.5px;margin:12px 2px 0;line-height:1.5">Tips Android: agar lebih andal, buka menu Chrome lalu pilih Instal aplikasi, dan jangan menutup aplikasi dari daftar aplikasi terbaru.</p>' : ''}`);
+}
+async function enablePush() {
+  if (!('Notification' in window)) return toast('Browser ini belum mendukung notifikasi.');
+  let perm = Notification.permission; if (perm === 'default') perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Izin notifikasi tidak diberikan.'); return openNotifSet(); }
+  try { localStorage.setItem(NS_ON, '1'); } catch (e) {}
+  swReg(); openNotifSet(); if (view === 'set') rSet();
+}
+function disablePush() { try { localStorage.setItem(NS_ON, '0'); } catch (e) {} openNotifSet(); if (view === 'set') rSet(); }
+function ntfTest() { ntfSystem({ title: 'Notifikasi uji', body: 'Notifikasi PBMoney berfungsi di perangkat ini.' }, 'tes', {}); ntfBanner({ title: 'Notifikasi uji', body: 'Notifikasi PBMoney berfungsi di perangkat ini.' }, null); }
+function ntfBoot() { if (cloud && ntfOn()) swReg(); }
+
 // ══════════ KALKULATOR ══════════
 let cx = '';
 function openCalc() {
@@ -1888,7 +1992,8 @@ function rSet() {
   <div class="set"><div class="r"><b>Peran</b><span>${role}</span></div>
     <button class="r" onclick="go('ann')">Pengumuman<span class="rt">${S.pengumuman.length ? `<i class="cnt">${S.pengumuman.length}</i>` : 'Belum ada'}<svg class="ic" style="width:16px;height:16px;stroke-width:2.6" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>
     <button class="r" onclick="go('ben')">Bendahara<span class="rt">${S.bendahara.length ? `<i class="cnt">${S.bendahara.length}</i>` : 'Belum ada'}<svg class="ic" style="width:16px;height:16px;stroke-width:2.6" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>
-    <button class="r" onclick="go('str')">Struktur Organisasi<span class="rt">Bagan<svg class="ic" style="width:16px;height:16px;stroke-width:2.6" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>${adm}
+    <button class="r" onclick="go('str')">Struktur Organisasi<span class="rt">Bagan<svg class="ic" style="width:16px;height:16px;stroke-width:2.6" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>
+    <button class="r" onclick="openNotifSet()">Notifikasi<span>${ntfShort()}</span></button>${adm}
     <button class="r" onclick="setPin()">PIN kunci di perangkat ini<span>${S.pinHash ? 'Aktif' : 'Mati'}</span></button>
   </div>${bk}${foot}
   <p style="text-align:center;color:var(--mut);font-size:12px;margin-top:16px">PBMoney · Paguyuban Borez Money</p>`;
@@ -2009,7 +2114,7 @@ function showPw(on) {
 function togglePw() { showPw($('gPw').type === 'password'); $('gPw').focus(); }
 function enterApp() {
   $('gate').classList.add('hide'); $('app').classList.remove('hide'); $('nav').classList.remove('hide'); $('wm').classList.remove('hide');
-  document.body.classList.toggle('ro', !isAdmin); document.body.classList.toggle('sek', isSek); cuDone.clear(); go('home');
+  document.body.classList.toggle('ro', !isAdmin); document.body.classList.toggle('sek', isSek); cuDone.clear(); go('home'); ntfBoot();
 }
 function showGate() {
   if (listening && db) { db.ref('kas').off(); listening = false; }
