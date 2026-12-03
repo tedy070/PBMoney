@@ -445,6 +445,7 @@ function applyRemote(v) {
   S.cats = { in: toArr(meta.cats && meta.cats.in), out: toArr(meta.cats && meta.cats.out) };
   remote.meta = ss(metaOf()); loaded = true;
   if (cloud && !isAdmin && !isSek) ntfDetect();
+  welcomeOnce();
   if (!$('ov').classList.contains('hide')) dirty = true; else if (view === 'his' && $('hisBody')) hisBody(); else render();
 }
 async function sha(s) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pbmoney:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
@@ -1883,15 +1884,26 @@ function ntfDetect() {
   const fresh = un.filter(i => Date.now() - i.id < 3 * 864e5);
   if (fresh.length) ntfAlert(fresh);
 }
+let welcomed = false, pendingFresh = null;
+// Sambutan setiap kali aplikasi dibuka: sapaan sesuai waktu + ringkasan (pemberitahuan belum dibaca, atau saldo kas).
+function welcomeOnce() {
+  if (welcomed || $('app').classList.contains('hide')) return; welcomed = true;
+  const h = new Date().getHours(), w = h < 11 ? 'pagi' : h < 15 ? 'siang' : h < 18 ? 'sore' : 'malam';
+  const nm = isSek ? 'Sekretaris' : isAdmin ? (S.name || 'Pengurus').split(' ')[0] : (memberName || 'Anggota').split(' ')[0];
+  const fresh = pendingFresh, un = cloud && !isAdmin && !isSek ? ntfUnread() : 0; pendingFresh = null;
+  const body = un ? un + ' pemberitahuan belum dibaca. Ketuk untuk melihat.' : S.tx.length ? 'Saldo kas saat ini ' + rp(sum(S.tx, 'in') - sum(S.tx, 'out')) + '.' : 'Selamat datang kembali di PBMoney.';
+  ntfBanner({ title: 'Selamat ' + w + ', ' + nm + '!', body }, null, un ? (fresh && fresh.length === 1 ? () => ntfOpen(fresh[0].k, fresh[0].id) : openNotif) : () => {}, 6500);
+}
 function ntfAlert(fresh) {
+  if (!welcomed) { pendingFresh = fresh; return; }   // digabung ke sambutan
   const one = fresh.length === 1 ? fresh[0] : null, t = one ? ntfText(one) : { title: 'Pemberitahuan baru', body: fresh.length + ' pemberitahuan belum dibaca' };
   if (document.visibilityState === 'visible') ntfBanner(t, one);
   else if (ls(NS_ON) !== '0') ntfSystem(t, one ? nkey(one.k, one.id) : 'multi', one ? { kind: one.k, id: String(one.id) } : {});
 }
-function ntfBanner(t, one) {
+function ntfBanner(t, one, fn, ms) {
   let b = $('nbn'); if (!b) { b = document.createElement('div'); b.id = 'nbn'; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite'); document.body.appendChild(b); }
-  b.innerHTML = `<b>${esc(t.title)}</b><span>${esc(t.body)}</span>`; b.onclick = () => { b.classList.remove('show'); one ? ntfOpen(one.k, one.id) : openNotif(); };
-  requestAnimationFrame(() => b.classList.add('show')); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), 7000);
+  b.innerHTML = `<b>${esc(t.title)}</b><span>${esc(t.body)}</span>`; b.onclick = () => { b.classList.remove('show'); fn ? fn() : one ? ntfOpen(one.k, one.id) : openNotif(); };
+  requestAnimationFrame(() => b.classList.add('show')); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), ms || 7000);
 }
 // Notifikasi sistem butuh service worker kecil (sw.js) di Android; tanpa itu dipakai Notification biasa.
 async function swReg() {
@@ -2115,6 +2127,7 @@ function togglePw() { showPw($('gPw').type === 'password'); $('gPw').focus(); }
 function enterApp() {
   $('gate').classList.add('hide'); $('app').classList.remove('hide'); $('nav').classList.remove('hide'); $('wm').classList.remove('hide');
   document.body.classList.toggle('ro', !isAdmin); document.body.classList.toggle('sek', isSek); cuDone.clear(); go('home'); ntfBoot();
+  welcomed = false; pendingFresh = null; if (loaded || !cloud) setTimeout(welcomeOnce, 500);
 }
 function showGate() {
   if (listening && db) { db.ref('kas').off(); listening = false; }
@@ -2136,25 +2149,35 @@ function memberLogin() {
   try { localStorage.setItem(ROLE, 'member'); localStorage.setItem(MNAME, n); } catch (e) {}
   memberName = n; isAdmin = false; isSek = false; connect(); enterApp(); logLogin(n);
 }
+// Satu entri per nama: kunci diturunkan dari nama, jadi login berikutnya dengan nama yang sama menimpa waktu lama.
+const nameKey = n => { const l = cleanName(n).toLowerCase(); let h = 5381; for (const ch of l) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return (l.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'x') + '-' + h.toString(36); };
 function logLogin(n) {
   if (!cloud || !db) return;
-  try { db.ref('logins').push({ name: n, ts: firebase.database.ServerValue.TIMESTAMP }).catch(e => console.warn('Riwayat login gagal dicatat:', e.message)); } catch (e) {}
+  try { n = cleanName(n); db.ref('logins/' + nameKey(n)).set({ name: n, ts: firebase.database.ServerValue.TIMESTAMP }).catch(e => console.warn('Riwayat login gagal dicatat:', e.message)); } catch (e) {}
 }
 let logRef = null, LOGS = [];
 function attachLog() {
   if (logRef || !cloud || !db || !isAdmin) return;
   logRef = db.ref('logins').limitToLast(500);
-  logRef.on('value', sn => { LOGS = []; sn.forEach(c => { const v = c.val(); if (v && typeof v.ts === 'number') LOGS.push({ k: c.key, name: String(v.name || ''), ts: v.ts }); }); if (view === 'log') rLog(); }, e => toast('Gagal membaca riwayat login: ' + e.message));
+  logRef.on('value', sn => {
+    const raw = []; sn.forEach(c => { const v = c.val(); if (v && typeof v.ts === 'number') raw.push({ k: c.key, name: String(v.name || ''), ts: v.ts }); });
+    // Pertahankan hanya waktu terbaru untuk tiap nama; entri lama (termasuk data sebelum pembaruan ini) dihapus otomatis.
+    const best = {}, dead = {};
+    raw.forEach(x => { const id = x.name.replace(/\s+/g, ' ').trim().toLowerCase(), b = best[id]; if (!b) best[id] = x; else if (x.ts > b.ts) { dead[b.k] = null; best[id] = x; } else dead[x.k] = null; });
+    LOGS = Object.values(best);
+    if (Object.keys(dead).length && isAdmin && db) db.ref('logins').update(dead).catch(e => console.warn('Pembersihan riwayat login gagal:', e.message));
+    if (view === 'log') rLog();
+  }, e => toast('Gagal membaca riwayat login: ' + e.message));
 }
 function detachLog() { if (logRef) { logRef.off(); logRef = null; } }
 function rLog() {
-  const l = LOGS.slice().sort((a, b) => b.ts - a.ts), uniq = new Set(l.map(x => x.name.trim().toLowerCase())).size;
+  const l = LOGS.slice().sort((a, b) => b.ts - a.ts);
   const row = x => {
     const d = new Date(x.ts), tgl = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), jam = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/\./g, ':');
     return `<div class="tx" style="cursor:default"><div class="dot in">${esc(x.name.trim().charAt(0).toUpperCase())}</div><div class="m"><b>${esc(x.name)}</b><small>${tgl}</small></div><div class="a" style="color:var(--mut);font-weight:600;font-size:13px">${jam}</div></div>`;
   };
   $('v-log').innerHTML = `<div class="top"><div style="display:flex;align-items:center;gap:6px"><button onclick="go('set')" aria-label="Kembali" style="width:36px;height:36px;font-size:24px;line-height:1;color:var(--pt);margin-left:-8px">‹</button><h2>Login anggota</h2></div>${l.length ? `<button class="btn sec" style="width:auto;padding:8px 14px;font-size:13px" onclick="clearLogs()">Hapus semua</button>` : ''}</div>
-  <div class="lgs"><span>${l.length} login · ${uniq} nama berbeda</span><span>Waktu sesuai perangkat Anda</span></div>
+  <div class="lgs"><span>${l.length} nama tercatat</span><span>Login terakhir tiap nama</span></div>
   <div class="card">${l.length ? l.map(row).join('') : '<div class="empty">Belum ada anggota yang login.</div>'}</div>`;
 }
 function clearLogs() {
