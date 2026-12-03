@@ -51,7 +51,9 @@ label{display:block;font-size:12.5px;color:var(--mut);margin:12px 0 5px;font-wei
 #app{max-width:520px;margin:auto;min-height:100%;padding:16px 16px calc(86px + env(safe-area-inset-bottom))}
 #app{position:relative;z-index:1}
 #wm{position:fixed;inset:0;z-index:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:.08}
-#nbn{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top,0px));max-width:496px;margin:0 auto;z-index:900;background:#0b1230;color:#fff;border-radius:16px;padding:12px 16px;box-shadow:0 14px 34px -10px rgba(5,10,40,.6);transform:translateY(-160%);transition:transform .35s cubic-bezier(.2,.9,.3,1);cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.chipb{padding:9px 14px;border-radius:20px;background:var(--sf2);color:var(--ink);font-weight:600;font-size:13px;border:1.5px solid transparent}
+.chipb.on{background:color-mix(in srgb,var(--pri) 14%,transparent);color:var(--pt);border-color:var(--pri)}
+#nbn{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top,0px));max-width:496px;margin:0 auto;z-index:900;background:#0b1230;color:#fff;border-radius:16px;padding:12px 16px;box-shadow:0 14px 34px -10px rgba(5,10,40,.6);transform:translateY(-160%);transition:transform .35s cubic-bezier(.2,.9,.3,1);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;flex-direction:column;gap:2px}
 #nbn.show{transform:translateY(0)}#nbn b{font-size:14px}#nbn span{font-size:13px;color:#c7d2ee;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bell{position:relative;width:42px;height:42px;border-radius:50%;background:var(--sf);box-shadow:0 1px 0 var(--ln),0 6px 14px -8px rgba(16,32,74,.35);display:grid;place-items:center;flex:none}
 .bell svg{width:22px;height:22px;stroke:var(--pt);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -361,6 +363,7 @@ const canE = f => isAdmin || (isSek && SEK_OK.includes(f));
 const fbReady = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'].every(k => firebaseConfig[k]);
 
 const MNAME = 'pbmoney:mname';
+const APP_VER = 'v6 · 3 Des 2026 · suara notifikasi + geser banner';
 const KEY = 'pbmoney:state', BK = 'pbmoney:backups', PREF = 'pbmoney:prefs', ROLE = 'pbmoney:role', FOTO = 'pbmoney:foto', LAMP = 'pbmoney:lamp';
 function store(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Gagal menyimpan: penyimpanan browser penuh atau dimatikan.'); return false; } }
@@ -1855,6 +1858,36 @@ function rAud() {
   <div class="card">${l.length ? l.map(row).join('') : '<div class="empty">Belum ada perubahan tercatat.</div>'}</div>`;
 }
 
+// ══════════ SUARA NOTIFIKASI (Web Audio, tanpa file audio) ══════════
+const NS_S = 'pbmoney:snd', NS_V = 'pbmoney:vol';
+const SND = { bell: 'Lonceng', bubble: 'Bubble', chime: 'Dentang', ding: 'Ding', sparkle: 'Kristal', off: 'Mati' };
+let AC = null, sndPending = null;
+const sndName = () => { const v = ls(NS_S); return SND[v] ? v : 'bell'; };
+const sndVolume = () => { const v = parseInt(ls(NS_V), 10); return isNaN(v) ? 70 : Math.min(100, Math.max(0, v)); };
+function tone(c, out, t, f, dur, type, g, f2) {
+  const o = c.createOscillator(), v = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur * .8);
+  v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(g, t + .012); v.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(v); v.connect(out); o.start(t); o.stop(t + dur + .05);
+}
+const SYN = {
+  bell(c, o, t) { [0, .34].forEach((d, i) => [[1, 1], [2.76, .5], [5.4, .25], [8.93, .12]].forEach(([r, g]) => tone(c, o, t + d, 880 * r, 1.9 - i * .4, 'sine', .3 * g * (i ? .7 : 1)))); },
+  bubble(c, o, t) { tone(c, o, t, 420, .16, 'sine', .55, 1100); tone(c, o, t + .17, 520, .14, 'sine', .45, 1400); tone(c, o, t + .3, 380, .12, 'sine', .35, 900); },
+  chime(c, o, t) { [1046.5, 1318.5, 1568].forEach((f, i) => { tone(c, o, t + i * .16, f, 1.1, 'sine', .32); tone(c, o, t + i * .16, f * 2, .6, 'sine', .08); }); },
+  ding(c, o, t) { tone(c, o, t, 1318.5, 1.3, 'sine', .42); tone(c, o, t, 2637, .7, 'sine', .1); },
+  sparkle(c, o, t) { [1568, 1976, 2349, 3136].forEach((f, i) => tone(c, o, t + i * .09, f, .5, 'triangle', .32)); }
+};
+function playSnd(name) {
+  name = name || sndName(); const vol = sndVolume(); if (name === 'off' || !SYN[name] || !vol) return;
+  if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { AC = new C(); } catch (e) { return; } }
+  const c = AC; let done = false;
+  const fire = () => { if (done) return; done = true; if (c.state === 'running') { const o = c.createGain(); o.gain.value = vol / 100; o.connect(c.destination); SYN[name](c, o, c.currentTime + .02); } else sndPending = { name, ts: Date.now() }; };
+  if (c.state === 'running') return fire();
+  c.resume().then(fire).catch(fire); setTimeout(fire, 250);   // browser yang memblokir suara otomatis: tunda sampai layar disentuh
+}
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { if (AC && AC.state === 'suspended') AC.resume().catch(() => {}); const q = sndPending; sndPending = null; if (q && Date.now() - q.ts < 7000) playSnd(q.name); }, { passive: true, capture: true }));
+function sndPick(k) { try { localStorage.setItem(NS_S, k); } catch (e) {} document.querySelectorAll('#sheet .snd button').forEach(b => b.classList.toggle('on', b.dataset.k === k)); playSnd(k); }
+function sndVol(v) { try { localStorage.setItem(NS_V, v); } catch (e) {} const e = $('volv'); if (e) e.textContent = v + '%'; }
+
 // ══════════ NOTIFIKASI ══════════
 // Versi gratis tanpa server: notifikasi muncul selama aplikasi masih terbuka atau berjalan di latar belakang.
 // Perangkat penerima membaca perubahan langsung dari database realtime; tidak ada layanan push berbayar.
@@ -1892,17 +1925,32 @@ function welcomeOnce() {
   const nm = isSek ? 'Sekretaris' : isAdmin ? (S.name || 'Pengurus').split(' ')[0] : (memberName || 'Anggota').split(' ')[0];
   const fresh = pendingFresh, un = cloud && !isAdmin && !isSek ? ntfUnread() : 0; pendingFresh = null;
   const body = un ? un + ' pemberitahuan belum dibaca. Ketuk untuk melihat.' : S.tx.length ? 'Saldo kas saat ini ' + rp(sum(S.tx, 'in') - sum(S.tx, 'out')) + '.' : 'Selamat datang kembali di PBMoney.';
+  playSnd();
   ntfBanner({ title: 'Selamat ' + w + ', ' + nm + '!', body }, null, un ? (fresh && fresh.length === 1 ? () => ntfOpen(fresh[0].k, fresh[0].id) : openNotif) : () => {}, 6500);
 }
 function ntfAlert(fresh) {
   if (!welcomed) { pendingFresh = fresh; return; }   // digabung ke sambutan
   const one = fresh.length === 1 ? fresh[0] : null, t = one ? ntfText(one) : { title: 'Pemberitahuan baru', body: fresh.length + ' pemberitahuan belum dibaca' };
-  if (document.visibilityState === 'visible') ntfBanner(t, one);
+  if (document.visibilityState === 'visible') { playSnd(); ntfBanner(t, one); }
   else if (ls(NS_ON) !== '0') ntfSystem(t, one ? nkey(one.k, one.id) : 'multi', one ? { kind: one.k, id: String(one.id) } : {});
+}
+// Geser banner notifikasi ke atas untuk menutup
+function ntfSwipe(b) {
+  let y0 = null, dy = 0, t0 = 0;
+  const end = () => {
+    if (y0 === null) return; const hide = dy < -28 || (dy < -10 && Date.now() - t0 < 250);
+    y0 = null; b.style.transition = ''; b.style.transform = '';
+    if (hide) { b.classList.remove('show'); clearTimeout(b._t); } else if (b.classList.contains('show')) b._t = setTimeout(() => b.classList.remove('show'), 3500);
+    setTimeout(() => { b._mv = false; }, 60);
+  };
+  b.addEventListener('pointerdown', e => { y0 = e.clientY; dy = 0; t0 = Date.now(); b._mv = false; clearTimeout(b._t); try { b.setPointerCapture(e.pointerId); } catch (x) {} });
+  b.addEventListener('pointermove', e => { if (y0 === null) return; dy = Math.min(0, e.clientY - y0); if (dy < -6) b._mv = true; b.style.transition = 'none'; b.style.transform = 'translateY(' + dy + 'px)'; });
+  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
 }
 function ntfBanner(t, one, fn, ms) {
   let b = $('nbn'); if (!b) { b = document.createElement('div'); b.id = 'nbn'; b.setAttribute('role', 'status'); b.setAttribute('aria-live', 'polite'); document.body.appendChild(b); }
-  b.innerHTML = `<b>${esc(t.title)}</b><span>${esc(t.body)}</span>`; b.onclick = () => { b.classList.remove('show'); fn ? fn() : one ? ntfOpen(one.k, one.id) : openNotif(); };
+  if (!b._sw) { b._sw = 1; ntfSwipe(b); }
+  b.innerHTML = `<b>${esc(t.title)}</b><span>${esc(t.body)}</span>`; b.onclick = () => { if (b._mv) { b._mv = false; return; } b.classList.remove('show'); fn ? fn() : one ? ntfOpen(one.k, one.id) : openNotif(); };
   requestAnimationFrame(() => b.classList.add('show')); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove('show'), ms || 7000);
 }
 // Notifikasi sistem butuh service worker kecil (sw.js) di Android; tanpa itu dipakai Notification biasa.
@@ -1948,6 +1996,10 @@ function openNotifSet() {
   openOv(`<h3>Notifikasi<button onclick="closeOv()" aria-label="Tutup">×</button></h3>
   <div class="card" style="padding:14px 16px"><b>${ntfShort()}</b><p style="color:var(--mut);font-size:13.5px;margin:6px 0 0;line-height:1.55">${msg}</p></div>
   <div style="display:grid;gap:8px;margin-top:14px">${p === 'unsupported' || p === 'denied' ? '' : on ? `<button class="btn sec" onclick="disablePush()">Matikan notifikasi</button><button class="btn sec" onclick="ntfTest()">Kirim notifikasi uji ke perangkat ini</button>` : `<button class="btn" onclick="enablePush()">Aktifkan notifikasi</button>`}</div>
+  <div class="sec-t" style="margin-top:20px"><h3>Suara notifikasi</h3></div>
+  <div class="snd" style="display:flex;flex-wrap:wrap;gap:8px">${Object.entries(SND).map(([k, l]) => `<button type="button" class="chipb ${sndName() === k ? 'on' : ''}" data-k="${k}" onclick="sndPick('${k}')">${l}</button>`).join('')}</div>
+  <div style="display:flex;align-items:center;gap:10px;margin-top:14px"><span style="font-size:13px;color:var(--mut)">Volume</span><input type="range" min="0" max="100" step="5" value="${sndVolume()}" style="flex:1" oninput="sndVol(this.value)" onchange="playSnd()" aria-label="Volume suara notifikasi"><b id="volv" style="min-width:40px;text-align:right">${sndVolume()}%</b></div>
+  <p style="color:var(--mut);font-size:12.5px;margin:10px 2px 0;line-height:1.5">Suara diputar bersama banner sambutan dan pengumuman baru saat aplikasi terbuka. Pada sebagian browser (terutama iPhone), suara baru terdengar setelah layar disentuh sekali. Ketuk nama suara untuk mencoba.</p>
   ${on ? '<p style="color:var(--mut);font-size:12.5px;margin:12px 2px 0;line-height:1.5">Tips Android: agar lebih andal, buka menu Chrome lalu pilih Instal aplikasi, dan jangan menutup aplikasi dari daftar aplikasi terbaru.</p>' : ''}`);
 }
 async function enablePush() {
@@ -1958,7 +2010,7 @@ async function enablePush() {
   swReg(); openNotifSet(); if (view === 'set') rSet();
 }
 function disablePush() { try { localStorage.setItem(NS_ON, '0'); } catch (e) {} openNotifSet(); if (view === 'set') rSet(); }
-function ntfTest() { ntfSystem({ title: 'Notifikasi uji', body: 'Notifikasi PBMoney berfungsi di perangkat ini.' }, 'tes', {}); ntfBanner({ title: 'Notifikasi uji', body: 'Notifikasi PBMoney berfungsi di perangkat ini.' }, null); }
+function ntfTest() { playSnd(); ntfSystem({ title: 'Notifikasi uji', body: 'Notifikasi PBMoney berfungsi di perangkat ini.' }, 'tes', {}); ntfBanner({ title: 'Notifikasi uji', body: 'Notifikasi PBMoney berfungsi di perangkat ini.' }, null); }
 function ntfBoot() { if (cloud && ntfOn()) swReg(); }
 
 // ══════════ KALKULATOR ══════════
@@ -2008,7 +2060,7 @@ function rSet() {
     <button class="r" onclick="openNotifSet()">Notifikasi<span>${ntfShort()}</span></button>${adm}
     <button class="r" onclick="setPin()">PIN kunci di perangkat ini<span>${S.pinHash ? 'Aktif' : 'Mati'}</span></button>
   </div>${bk}${foot}
-  <p style="text-align:center;color:var(--mut);font-size:12px;margin-top:16px">PBMoney · Paguyuban Borez Money</p>`;
+  <p style="text-align:center;color:var(--mut);font-size:12px;margin-top:16px">PBMoney · Paguyuban Borez Money<br>Versi ${APP_VER}</p>`;
 }
 async function setPin() {
   if (S.pinHash) { if (!confirm('Matikan PIN kunci?')) return; S.pinHash = ''; savePrefs(); rSet(); return toast('PIN dimatikan'); }
