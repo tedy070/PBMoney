@@ -363,7 +363,7 @@ const canE = f => isAdmin || (isSek && SEK_OK.includes(f));
 const fbReady = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'].every(k => firebaseConfig[k]);
 
 const MNAME = 'pbmoney:mname';
-const APP_VER = 'v6 · 3 Des 2026 · suara notifikasi + geser banner';
+const APP_VER = 'v7 · 5 Des 2026 · login per hari + pilih hapus';
 const KEY = 'pbmoney:state', BK = 'pbmoney:backups', PREF = 'pbmoney:prefs', ROLE = 'pbmoney:role', FOTO = 'pbmoney:foto', LAMP = 'pbmoney:lamp';
 function store(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Gagal menyimpan: penyimpanan browser penuh atau dimatikan.'); return false; } }
@@ -2201,40 +2201,65 @@ function memberLogin() {
   try { localStorage.setItem(ROLE, 'member'); localStorage.setItem(MNAME, n); } catch (e) {}
   memberName = n; isAdmin = false; isSek = false; connect(); enterApp(); logLogin(n);
 }
-// Satu entri per nama: kunci diturunkan dari nama, jadi login berikutnya dengan nama yang sama menimpa waktu lama.
+// Satu entri per nama per hari: kunci = tanggal + nama, jadi login berikutnya di hari yang sama hanya memperbarui jam (dan menambah hitungan).
 const nameKey = n => { const l = cleanName(n).toLowerCase(); let h = 5381; for (const ch of l) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0; return (l.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'x') + '-' + h.toString(36); };
+const dayOf = ts => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 function logLogin(n) {
   if (!cloud || !db) return;
-  try { n = cleanName(n); db.ref('logins/' + nameKey(n)).set({ name: n, ts: firebase.database.ServerValue.TIMESTAMP }).catch(e => console.warn('Riwayat login gagal dicatat:', e.message)); } catch (e) {}
+  try {
+    n = cleanName(n); const SV = firebase.database.ServerValue, ref = db.ref('logins/' + dayOf(Date.now()) + '_' + nameKey(n));
+    const plain = () => ref.set({ name: n, ts: SV.TIMESTAMP }).catch(e => console.warn('Riwayat login gagal dicatat:', e.message));
+    if (SV.increment) ref.update({ name: n, ts: SV.TIMESTAMP, n: SV.increment(1) }).catch(plain); else plain();   // jika aturan database menolak field hitungan, catat tanpa hitungan
+  } catch (e) {}
 }
-let logRef = null, LOGS = [];
+let logRef = null, LOGS = [], logSel = '', logPick = false, logChk = new Set(), LOGV = [];
 function attachLog() {
   if (logRef || !cloud || !db || !isAdmin) return;
-  logRef = db.ref('logins').limitToLast(500);
+  logRef = db.ref('logins').limitToLast(800);
   logRef.on('value', sn => {
-    const raw = []; sn.forEach(c => { const v = c.val(); if (v && typeof v.ts === 'number') raw.push({ k: c.key, name: String(v.name || ''), ts: v.ts }); });
-    // Pertahankan hanya waktu terbaru untuk tiap nama; entri lama (termasuk data sebelum pembaruan ini) dihapus otomatis.
+    const raw = []; sn.forEach(c => { const v = c.val(); if (v && typeof v.ts === 'number') raw.push({ k: c.key, name: String(v.name || ''), ts: v.ts, n: typeof v.n === 'number' && v.n > 0 ? v.n : 1 }); });
+    // Satu entri per nama per hari dengan waktu terbaru; duplikat (termasuk data lama) dihapus otomatis oleh admin.
     const best = {}, dead = {};
-    raw.forEach(x => { const id = x.name.replace(/\s+/g, ' ').trim().toLowerCase(), b = best[id]; if (!b) best[id] = x; else if (x.ts > b.ts) { dead[b.k] = null; best[id] = x; } else dead[x.k] = null; });
+    raw.forEach(x => { const id = dayOf(x.ts) + '|' + x.name.replace(/\s+/g, ' ').trim().toLowerCase(), b = best[id]; if (!b) best[id] = x; else if (x.ts > b.ts) { dead[b.k] = null; best[id] = x; } else dead[x.k] = null; });
     LOGS = Object.values(best);
+    const alive = new Set(LOGS.map(x => x.k)); logChk.forEach(k => { if (!alive.has(k)) logChk.delete(k); });
     if (Object.keys(dead).length && isAdmin && db) db.ref('logins').update(dead).catch(e => console.warn('Pembersihan riwayat login gagal:', e.message));
     if (view === 'log') rLog();
   }, e => toast('Gagal membaca riwayat login: ' + e.message));
 }
 function detachLog() { if (logRef) { logRef.off(); logRef = null; } }
-function rLog() {
-  const l = LOGS.slice().sort((a, b) => b.ts - a.ts);
-  const row = x => {
-    const d = new Date(x.ts), tgl = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), jam = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/\./g, ':');
-    return `<div class="tx" style="cursor:default"><div class="dot in">${esc(x.name.trim().charAt(0).toUpperCase())}</div><div class="m"><b>${esc(x.name)}</b><small>${tgl}</small></div><div class="a" style="color:var(--mut);font-weight:600;font-size:13px">${jam}</div></div>`;
-  };
-  $('v-log').innerHTML = `<div class="top"><div style="display:flex;align-items:center;gap:6px"><button onclick="go('set')" aria-label="Kembali" style="width:36px;height:36px;font-size:24px;line-height:1;color:var(--pt);margin-left:-8px">‹</button><h2>Login anggota</h2></div>${l.length ? `<button class="btn sec" style="width:auto;padding:8px 14px;font-size:13px" onclick="clearLogs()">Hapus semua</button>` : ''}</div>
-  <div class="lgs"><span>${l.length} nama tercatat</span><span>Login terakhir tiap nama</span></div>
-  <div class="card">${l.length ? l.map(row).join('') : '<div class="empty">Belum ada anggota yang login.</div>'}</div>`;
+const logDayLabel = (k, long) => { const [y, m, d] = k.split('-').map(Number), dt = new Date(y, m - 1, d); return dt.toLocaleDateString('id-ID', long ? { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' }); };
+function logDayName(k) { const t = dayOf(Date.now()), y = dayOf(Date.now() - 864e5); return k === t ? 'Hari ini' : k === y ? 'Kemarin' : logDayLabel(k); }
+function logPickToggle() { logPick = !logPick; logChk.clear(); rLog(); }
+function logTog(i) { const x = LOGV[i]; if (!x) return; logChk.has(x.k) ? logChk.delete(x.k) : logChk.add(x.k); rLog(); }
+function logAll() { const all = LOGV.length && LOGV.every(x => logChk.has(x.k)); LOGV.forEach(x => all ? logChk.delete(x.k) : logChk.add(x.k)); rLog(); }
+function logDay(k) { logSel = k; logChk.clear(); rLog(); }
+function logDel() {
+  if (!isAdmin || !cloud || !logChk.size) return;
+  if (!confirm('Hapus ' + logChk.size + ' riwayat login terpilih?')) return;
+  const u = {}; logChk.forEach(k => { u[k] = null; });
+  db.ref('logins').update(u).then(() => { toast(logChk.size + ' riwayat dihapus'); logChk.clear(); logPick = false; rLog(); }).catch(e => toast('Gagal menghapus: ' + e.message));
 }
-function clearLogs() {
-  if (!isAdmin || !cloud || !confirm('Hapus seluruh riwayat login anggota?')) return;
-  db.ref('logins').remove().then(() => toast('Riwayat login dihapus')).catch(e => toast('Gagal menghapus: ' + e.message));
+function rLog() {
+  const all = LOGS.slice().sort((a, b) => b.ts - a.ts), days = [...new Set(all.map(x => dayOf(x.ts)))];
+  if (logSel && !days.includes(logSel)) logSel = '';
+  const l = logSel ? all.filter(x => dayOf(x.ts) === logSel) : all; LOGV = l;
+  const row = (x, i) => {
+    const d = new Date(x.ts), jam = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/\./g, ':'), on = logChk.has(x.k);
+    const lead = logPick ? `<div class="dot" style="border:2px solid ${on ? 'var(--pri)' : 'var(--ln)'};background:${on ? 'var(--pri)' : 'transparent'};color:var(--onpri);font-size:15px">${on ? '✓' : ''}</div>` : `<div class="dot in">${esc(x.name.trim().charAt(0).toUpperCase())}</div>`;
+    return `<div class="tx" style="cursor:${logPick ? 'pointer' : 'default'}" ${logPick ? `role="checkbox" aria-checked="${on}" tabindex="0" onclick="logTog(${i})" onkeydown="if(event.key==='Enter'||event.key===' ')logTog(${i})"` : ''}>${lead}<div class="m"><b>${esc(x.name)}</b><small>${x.n}× login</small></div><div class="a" style="color:var(--mut);font-weight:600;font-size:13px">${jam}</div></div>`;
+  };
+  let body = '', last = '';
+  l.forEach((x, i) => { const dk = dayOf(x.ts); if (dk !== last) { if (last) body += '</div>'; body += `<div style="font-size:12.5px;font-weight:600;color:var(--mut);margin:12px 2px 6px">${logDayLabel(dk, true)}</div><div class="card">`; last = dk; } body += row(x, i); });
+  if (last) body += '</div>';
+  const chips = `<div style="display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin:0 -2px"><button type="button" class="chipb ${logSel ? '' : 'on'}" style="flex:none" onclick="logDay('')">Semua ${all.length}</button>${days.map(k => `<button type="button" class="chipb ${logSel === k ? 'on' : ''}" style="flex:none" onclick="logDay('${k}')">${logDayName(k)} ${all.filter(x => dayOf(x.ts) === k).length}</button>`).join('')}</div>`;
+  const allSel = l.length && l.every(x => logChk.has(x.k));
+  const bar = logPick ? `<div style="display:flex;gap:8px;margin:0 0 4px"><button type="button" class="btn sec" style="padding:10px;font-size:13px" onclick="logAll()">${allSel ? 'Batal pilih semua' : 'Pilih semua'}</button><button type="button" class="btn dng" style="padding:10px;font-size:13px;${logChk.size ? '' : 'opacity:.45'}" onclick="logDel()">Hapus${logChk.size ? ' (' + logChk.size + ')' : ''}</button></div>` : '';
+  $('v-log').innerHTML = `<div class="top"><div style="display:flex;align-items:center;gap:6px"><button onclick="logPick=false;logChk.clear();go('set')" aria-label="Kembali" style="width:36px;height:36px;font-size:24px;line-height:1;color:var(--pt);margin-left:-8px">‹</button><h2>Login anggota</h2></div>${all.length ? `<button class="btn sec" style="width:auto;padding:8px 14px;font-size:13px" onclick="logPickToggle()">${logPick ? 'Batal' : 'Pilih'}</button>` : ''}</div>
+  ${all.length ? chips : ''}
+  <div class="lgs"><span>${l.length} nama tercatat</span><span>${logPick ? (logChk.size ? logChk.size + ' dipilih' : 'Ketuk nama untuk memilih') : 'Waktu terbaru tiap nama'}</span></div>
+  ${bar}
+  ${l.length ? body : '<div class="card"><div class="empty">Belum ada anggota yang login.</div></div>'}`;
 }
 async function adminLogin() {
   const pw = $('gPw').value; $('gErr').textContent = '';
