@@ -363,7 +363,7 @@ const canE = f => isAdmin || (isSek && SEK_OK.includes(f));
 const fbReady = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'].every(k => firebaseConfig[k]);
 
 const MNAME = 'pbmoney:mname';
-const APP_VER = 'v7 · 5 Des 2026 · login per hari + pilih hapus';
+const APP_VER = 'v8 · 8 Des 2026 · nama anggota + mulai iuran';
 const KEY = 'pbmoney:state', BK = 'pbmoney:backups', PREF = 'pbmoney:prefs', ROLE = 'pbmoney:role', FOTO = 'pbmoney:foto', LAMP = 'pbmoney:lamp';
 function store(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Gagal menyimpan: penyimpanan browser penuh atau dimatikan.'); return false; } }
@@ -481,7 +481,7 @@ function txRow(x) {
 
 // ══════════ BERANDA ══════════
 function rHome() {
-  const m = ym(new Date()), mo = S.tx.filter(x => x.date.startsWith(m)), tin = sum(S.tx, 'in'), tout = sum(S.tx, 'out'), name = isSek ? 'Sekretaris' : isAdmin ? (S.name || 'Pengurus').split(' ')[0] : (memberName || 'Anggota').split(' ')[0];
+  const m = ym(new Date()), mo = S.tx.filter(x => x.date.startsWith(m)), tin = sum(S.tx, 'in'), tout = sum(S.tx, 'out'), name = isSek ? 'Sekretaris' : isAdmin ? 'Pengurus' : (memberName || 'Anggota').split(' ')[0];
   const recent = sorted().slice(0, 8);
   $('v-home').innerHTML = `<div class="top"><div><small>Halo, ${esc(name)}</small><h2>PBMoney</h2></div>${cloud && !isAdmin && !isSek ? bellHtml() : ''}</div>
   <div class="hero bn"><small>Saldo kas</small><div class="num">${cu(tin - tout, tin - tout < 0 ? 'r' : 'g')}</div>
@@ -1833,7 +1833,7 @@ function audPush(list) {
   if (!db || !list.length) return;
   let es = list;
   if (list.length > 40) { const c = a => list.filter(e => e.act === a).length; es = [{ act: 'ubah', kind: 'Massal', desc: 'Perubahan massal (impor atau pemulihan): ' + c('tambah') + ' ditambah, ' + c('ubah') + ' diubah, ' + c('hapus') + ' dihapus' }]; }
-  const ar = db.ref('auditlog'), ups = {}, who = isSek ? 'Sekretaris' : String(S.name || 'Admin').slice(0, 40);
+  const ar = db.ref('auditlog'), ups = {}, who = isSek ? 'Sekretaris' : 'Admin';
   es.forEach(e => { const o = { ts: firebase.database.ServerValue.TIMESTAMP, who, act: e.act, kind: e.kind, desc: e.desc }; if (e.old) o.old = e.old; ups[ar.push().key] = o; });
   ar.update(ups).catch(e => console.warn('Riwayat perubahan gagal dicatat:', e.message));
 }
@@ -1922,7 +1922,7 @@ let welcomed = false, pendingFresh = null;
 function welcomeOnce() {
   if (welcomed || $('app').classList.contains('hide')) return; welcomed = true;
   const h = new Date().getHours(), w = h < 11 ? 'pagi' : h < 15 ? 'siang' : h < 18 ? 'sore' : 'malam';
-  const nm = isSek ? 'Sekretaris' : isAdmin ? (S.name || 'Pengurus').split(' ')[0] : (memberName || 'Anggota').split(' ')[0];
+  const nm = isSek ? 'Sekretaris' : isAdmin ? 'Pengurus' : (memberName || 'Anggota').split(' ')[0];
   const fresh = pendingFresh, un = cloud && !isAdmin && !isSek ? ntfUnread() : 0; pendingFresh = null;
   const body = un ? un + ' pemberitahuan belum dibaca. Ketuk untuk melihat.' : S.tx.length ? 'Saldo kas saat ini ' + rp(sum(S.tx, 'in') - sum(S.tx, 'out')) + '.' : 'Selamat datang kembali di PBMoney.';
   playSnd();
@@ -2039,7 +2039,7 @@ function rSet() {
   const adm = !isAdmin ? '' : `
     ${cloud ? `<button class="r" onclick="go('log')">Riwayat login anggota<span class="rt">Lihat<svg class="ic" style="width:16px;height:16px;stroke-width:2.6" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>` : ''}
     ${cloud ? `<button class="r" onclick="go('aud')">Riwayat perubahan<span class="rt">Lihat<svg class="ic" style="width:16px;height:16px;stroke-width:2.6" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>` : ''}
-    <button class="r" onclick="editName()">Nama pengelola<span>${esc(S.name || 'Belum diisi')}</span></button>
+    <button class="r" onclick="openNamaAnggota()">Nama anggota<span>${nmAktif()} aktif</span></button>
     <button class="r" onclick="openCats()">Kategori kustom<span>${S.cats.in.length + S.cats.out.length} kategori</span></button>
     <button class="r" onclick="openTtd()">Penandatangan PDF<span>${S.stempel !== false ? 'Stempel aktif' : 'Tanpa stempel'}</span></button>`;
   const bk = !isAdmin ? '' : `<div class="set">
@@ -2121,7 +2121,60 @@ function saveTtd() {
   save(); closeOv(); render(); toast('Penandatangan tersimpan');
 }
 function resetTtd() { if (!isAdmin) return; S.ttd = []; S.stempel = true; save(); closeOv(); render(); toast('Dikembalikan ke bawaan'); }
-function editName() { const n = prompt('Nama pengelola kas', S.name); if (n === null) return; S.name = n.trim(); save(); rSet(); }
+// ── Nama anggota (Pengaturan): daftar diambil dari Paguyuban (S.members), mulai iuran = m.since, Aktif/Cuti = m.cutis ──
+let nmQ = '';
+const nowK = () => ym(new Date());
+const nmAktif = () => S.members.filter(m => !cutiOf(m, nowK())).length;
+function nmMonths() {
+  const k = nowK(), sn = S.members.map(m => m.since).filter(Boolean);
+  const lo = [shiftM(k, -24), ...sn].sort()[0], hi = [shiftM(k, 12), ...sn].sort().slice(-1)[0];
+  return monRange(lo, hi);
+}
+function openNamaAnggota() {
+  if (!isAdmin) return; nmQ = '';
+  const ms = nmMonths(), k = nowK();
+  openOv(`<h3>Nama anggota<button onclick="closeOv()" aria-label="Tutup">×</button></h3>
+    <div class="card" style="padding:12px;margin-bottom:10px"><b style="font-size:13.5px">Mulai iuran untuk semua</b>
+      <p style="color:var(--mut);font-size:12.5px;margin:2px 0 8px;line-height:1.45">Satu bulan untuk seluruh anggota sekaligus. Setelah itu tiap anggota masih bisa diubah sendiri.</p>
+      <div style="display:flex;gap:8px"><select id="nmAll" style="flex:1">${ms.map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${monLabel(x)}</option>`).join('')}</select><button class="btn sec" style="width:auto;padding:0 16px;font-size:13px" onclick="nmApplyAll()">Terapkan</button></div></div>
+    <input id="nmSearch" type="search" placeholder="Cari nama anggota…" autocomplete="off" oninput="nmQ=this.value;nmDraw()">
+    <p style="color:var(--mut);font-size:12.5px;margin:10px 2px;line-height:1.5">Daftar diambil dari menu Paguyuban. Perubahan di sini langsung ikut di Paguyuban, begitu pula sebaliknya.</p>
+    <div class="card" id="nmList" style="padding:2px 12px"></div>
+    <div id="nmSum" style="color:var(--mut);font-size:12.5px;margin:10px 2px 0"></div>
+    <button class="btn sec" style="margin-top:10px;font-size:13px" onclick="closeOv();go('agr')">Tambah / ubah anggota di Paguyuban</button>`);
+  nmDraw();
+}
+function nmDraw() {
+  const l = $('nmList'); if (!l) return;
+  const q = nmQ.trim().toLowerCase(), k = nowK(), ms = nmMonths();
+  const mem = S.members.slice().sort((a, b) => a.name.localeCompare(b.name, 'id')).filter(m => !q || m.name.toLowerCase().includes(q));
+  l.innerHTML = mem.length ? mem.map(m => {
+    const c = cutiOf(m, k), on = !c, opts = ms.includes(m.since) ? ms : [...ms, m.since].sort();
+    return `<div style="padding:12px 0;border-top:1px solid var(--ln)" class="nmr">
+      <div style="display:flex;align-items:center;gap:10px"><div class="dot ${on ? 'in' : ''}" style="${on ? '' : 'background:var(--sf2);color:var(--mut)'}">${esc(m.name.trim().charAt(0).toUpperCase())}</div>
+        <div style="flex:1;min-width:0"><b style="font-size:15px">${esc(m.name)}</b><div style="font-size:12px;color:var(--mut)">${rp(m.amt)} per bulan${KERJA[m.kerja] ? ' · ' + KERJA[m.kerja].s : ''}</div></div>
+        <button type="button" class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="Iuran ${esc(m.name)}" onclick="nmToggle(${m.id})"><i></i></button></div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:8px"><span style="font-size:12px;color:var(--mut)">Mulai iuran</span><select style="flex:1" ${on ? '' : 'disabled'} onchange="nmSince(${m.id},this.value)">${opts.map(x => `<option value="${x}" ${x === m.since ? 'selected' : ''}>${monLabel(x)}</option>`).join('')}</select></div>
+      ${on ? '' : `<div style="font-size:12px;color:var(--pt);margin-top:6px">Cuti mulai ${monLabel(c.from)} · tidak dihitung menunggak</div>`}</div>`;
+  }).join('') : `<div class="empty">${S.members.length ? 'Tidak ada anggota dengan nama itu.' : 'Belum ada anggota. Tambahkan di menu Paguyuban.'}</div>`;
+  const first = l.querySelector('.nmr'); if (first) first.style.borderTop = '0';
+  $('nmSum').textContent = (q ? mem.length + ' ditemukan · ' : '') + nmAktif() + ' aktif dari ' + S.members.length + ' anggota';
+}
+function nmToggle(id) {
+  if (!isAdmin) return; const m = S.members.find(x => x.id === id); if (!m) return; const k = nowK(), c = cutiOf(m, k);
+  if (c) { const rest = toArr(m.cutis).filter(x => x !== c); if (c.from < k) rest.push(Object.assign({}, c, { to: shiftM(k, -1) })); setCutis(m, rest.sort((a, b) => a.from.localeCompare(b.from))); toast(m.name + ' aktif kembali'); }
+  else { const keep = toArr(m.cutis).filter(x => !(x.from <= '9999-12' && k <= (x.to || '9999-12'))); keep.push({ from: k, to: '', why: '' }); setCutis(m, keep.sort((a, b) => a.from.localeCompare(b.from))); toast(m.name + ' cuti mulai ' + monLabel(k)); }
+  save(); nmDraw(); render();
+}
+function nmSince(id, v) {
+  if (!isAdmin || !/^\d{4}-\d{2}$/.test(v)) return;
+  S.members = S.members.map(m => m.id === id ? Object.assign({}, m, { since: v }) : m); save(); nmDraw(); render(); toast('Mulai iuran diubah');
+}
+function nmApplyAll() {
+  if (!isAdmin || !S.members.length) return; const v = $('nmAll').value;
+  if (!confirm('Ubah mulai iuran ' + S.members.length + ' anggota menjadi ' + monLabel(v) + '? Ini memengaruhi hitungan tunggakan semua anggota.')) return;
+  S.members = S.members.map(m => Object.assign({}, m, { since: v })); save(); nmDraw(); render(); toast('Mulai iuran ' + S.members.length + ' anggota: ' + monLabel(v));
+}
 function wipeAll() {
   if (!confirm('Hapus SEMUA transaksi, anggota, dan cadangan di perangkat ini?')) return;
   if (!confirm('Yakin? Tindakan ini tidak bisa dibatalkan.')) return;
