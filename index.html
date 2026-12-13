@@ -367,7 +367,7 @@ const canE = f => isAdmin || (isSek && SEK_OK.includes(f));
 const fbReady = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'].every(k => firebaseConfig[k]);
 
 const MNAME = 'pbmoney:mname';
-const APP_VER = 'v10 · 8 Des 2026 · header & tombol rapat';
+const APP_VER = 'v11 · 13 Des 2026 · PDF laporan + foto bukti';
 const KEY = 'pbmoney:state', BK = 'pbmoney:backups', PREF = 'pbmoney:prefs', ROLE = 'pbmoney:role', FOTO = 'pbmoney:foto', LAMP = 'pbmoney:lamp';
 function store(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Gagal menyimpan: penyimpanan browser penuh atau dimatikan.'); return false; } }
@@ -1388,7 +1388,7 @@ function rRep() {
   const list = S.tx.filter(x => x.date.startsWith(rep)), tin = sum(list, 'in'), tout = sum(list, 'out');
   const by = t => { const o = {}; list.filter(x => x.type === t).forEach(x => o[x.cat] = (o[x.cat] || 0) + x.amt); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
   const bars = (arr, tot, col) => arr.length ? arr.map(([c, v]) => `<div class="bar"><div class="l"><span>${esc(c)}</span><span>${rp(v)}</span></div><div class="t"><i style="width:${tot ? v / tot * 100 : 0}%;background:${col}"></i></div></div>`).join('') : '<div class="empty" style="padding:10px">Belum ada data.</div>';
-  $('v-rep').innerHTML = `<div class="top"><h2>Laporan</h2><button class="btn sec" style="width:auto;padding:8px 14px;font-size:13px" onclick="exportMonthly()">Unduh PDF bulanan</button></div>
+  $('v-rep').innerHTML = `<div class="top"><h2>Laporan</h2>${isAdmin ? '<button class="btn sec" style="width:auto;padding:8px 14px;font-size:13px" onclick="openPdfSheet()">Unduh PDF</button>' : ''}</div>
   <div class="mnav"><button onclick="rep=shiftM(rep,-1);rRep()">‹</button><b>${monLabel(rep)}</b><button onclick="rep=shiftM(rep,1);rRep()">›</button></div>
   <div class="sum"><div><small>Masuk</small><b style="color:var(--in)">${cu(tin, 'g')}</b></div><div><small>Keluar</small><b style="color:var(--out)">${cu(tout, 'r')}</b></div></div>
   <div class="sum"><div><small>Selisih bulan ini</small><b>${cu(tin - tout, 'b')}</b></div></div>
@@ -1627,20 +1627,22 @@ function delTx() {
 
 // ══════════ LAPORAN BULANAN (PDF A4) ══════════
 function pdfKit(PW, PH) {
-  const K = { PW, PH, pages: [], ops: null, usedStamp: false }, f = n => String(+n.toFixed(2)), col = c => c.map(v => +v.toFixed(3)).join(' ');
+  const K = { PW, PH, pages: [], ops: null, usedStamp: false, imgs: [] }, f = n => String(+n.toFixed(2)), col = c => c.map(v => +v.toFixed(3)).join(' ');
   K.f = f; K.tw = (t, b, sz) => [...toWin(t)].reduce((a, ch) => a + cw(ch, b), 0) * sz / 1000;
   K.newPage = () => { const wh = Math.min(PH * .6, PW * 1.1), ww = wh * WM_W / WM_H; K.ops = [`q ${f(ww)} 0 0 ${f(wh)} ${f((PW - ww) / 2)} ${f((PH - wh) / 2)} cm /Im2 Do Q`]; K.pages.push(K.ops); };
   K.rect = (x, tp, w, h, c) => K.ops.push(`${col(c)} rg ${f(x)} ${f(PH - tp - h)} ${f(w)} ${f(h)} re f`);
   K.hl = (x1, x2, tp, c) => K.ops.push(`0.5 w ${col(c)} RG ${f(x1)} ${f(PH - tp)} m ${f(x2)} ${f(PH - tp)} l S`);
   K.txt = (x, tp, t, b, sz, c) => K.ops.push(`BT /F${b ? 2 : 1} ${sz} Tf ${col(c)} rg ${f(x)} ${f(PH - tp)} Td (${pdfStr(t)}) Tj ET`);
   K.stamp = (D, cx, cy) => { K.usedStamp = true; K.ops.push(`q ${f(D)} 0 0 ${f(D)} ${f(cx - D / 2)} ${f(PH - cy - D / 2)} cm /Im1 Do Q`); };
+  K.image = (jp, x, tp, w, h) => { let i = K.imgs.indexOf(jp); if (i < 0) i = K.imgs.push(jp) - 1; K.ops.push(`q ${f(w)} 0 0 ${f(h)} ${f(x)} ${f(PH - tp - h)} cm /Im${10 + i} Do Q`); };
   K.finish = (title, footL, M) => {
     const N = K.pages.length, mut = [.345, .392, .502];
     K.pages.forEach((pg, i) => { K.ops = pg; K.txt(M, PH - 22, footL, false, 8, mut); const t = 'Halaman ' + (i + 1) + ' dari ' + N; K.txt(PW - M - K.tw(t, false, 8), PH - 22, t, false, 8, mut); });
     const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${K.pages.map((_, i) => (5 + 2 * i) + ' 0 R').join(' ')}] /Count ${N} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
-    K.pages.forEach((pg, i) => { const body = pg.join('\n'); objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Im2 ${5 + 2 * N} 0 R${K.usedStamp ? ' /Im1 ' + (6 + 2 * N) + ' 0 R' : ''} >> >> /Contents ${6 + 2 * i} 0 R >>`); objs.push(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`); });
+    K.pages.forEach((pg, i) => { const body = pg.join('\n'); objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Im2 ${5 + 2 * N} 0 R${K.usedStamp ? ' /Im1 ' + (6 + 2 * N) + ' 0 R' : ''}${K.imgs.map((_, j) => ' /Im' + (10 + j) + ' ' + (6 + 2 * N + (K.usedStamp ? 1 : 0) + j) + ' 0 R').join('')} >> >> /Contents ${6 + 2 * i} 0 R >>`); objs.push(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`); });
     { const wb = atob(WM_B64); objs.push(`<< /Type /XObject /Subtype /Image /Width ${WM_W} /Height ${WM_H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${wb.length} >>\nstream\n${wb}\nendstream`); }
     if (K.usedStamp) { const bin = atob(STAMP_B64); objs.push(`<< /Type /XObject /Subtype /Image /Width 250 /Height 250 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bin.length} >>\nstream\n${bin}\nendstream`); }
+    K.imgs.forEach(j => objs.push(`<< /Type /XObject /Subtype /Image /Width ${j.w} /Height ${j.h} /ColorSpace /${j.c === 1 ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.bin.length} >>\nstream\n${j.bin}\nendstream`));
     const nw = new Date(), z = n => String(n).padStart(2, '0');
     objs.push(`<< /Title (${pdfStr(title)}) /Producer (PBMoney) /CreationDate (D:${nw.getFullYear()}${z(nw.getMonth() + 1)}${z(nw.getDate())}${z(nw.getHours())}${z(nw.getMinutes())}${z(nw.getSeconds())}) >>`);
     let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const off = [];
@@ -1651,26 +1653,90 @@ function pdfKit(PW, PH) {
   };
   K.newPage(); return K;
 }
-function buildMonthly(k) {
+// ══════════ LAPORAN PDF (bulan / setahun) + FOTO BUKTI ══════════
+// Foto bukti = lampiran JPEG pada transaksi kas keluar; dimasukkan langsung ke PDF (DCTDecode). Lampiran bukan foto hanya ditulis nama filenya.
+function jpegInfo(bin) {
+  const n = bin.length, c = i => bin.charCodeAt(i);
+  if (c(0) !== 255 || c(1) !== 216) return null;
+  let i = 2;
+  while (i + 9 < n) {
+    if (c(i) !== 255) { i++; continue; }
+    const m = c(i + 1);
+    if (m === 255) { i++; continue; }
+    if (m === 216 || m === 1 || (m >= 208 && m <= 215)) { i += 2; continue; }
+    if (m >= 192 && m <= 207 && m !== 196 && m !== 200 && m !== 204) { const h = c(i + 5) * 256 + c(i + 6), w = c(i + 7) * 256 + c(i + 8), k = c(i + 9); return w && h && (k === 1 || k === 3) ? { bin, w, h, c: k } : null; }
+    i += 2 + c(i + 2) * 256 + c(i + 3);
+  }
+  return null;
+}
+let pdfO = { per: 'bulan', k: ym(new Date()), y: new Date().getFullYear(), bukti: true, iuran: true, ttd: true, busy: false };
+const pdfScope = () => S.tx.filter(x => x.date.startsWith(pdfO.per === 'bulan' ? pdfO.k : String(pdfO.y))).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+const pdfFotos = l => l.filter(x => x.type === 'out').flatMap(x => lampList(x.lamp).filter(a => a.tipe === 'img').map(a => ({ x, a })));
+function openPdfSheet() {
+  if (!isAdmin) return; pdfO.busy = false; pdfO.k = rep; pdfO.y = +rep.slice(0, 4); openOv(''); pdfDraw();
+}
+function pdfSet(k, v) { if (pdfO.busy) return; pdfO[k] = v; pdfDraw(); }
+function pdfNav(d) { if (pdfO.busy) return; if (pdfO.per === 'bulan') pdfO.k = shiftM(pdfO.k, d); else pdfO.y += d; pdfDraw(); }
+function pdfDraw() {
+  const l = pdfScope(), fs = pdfO.bukti ? pdfFotos(l) : [], bytes = 60000 + fs.reduce((a, f) => a + (f.a.ukuran || 150000), 0) * 1.37;
+  const opt = (k, t, sub) => `<div style="display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--ln)" class="pdo"><div style="flex:1;min-width:0"><b style="font-size:14px">${t}</b><div style="font-size:12px;color:var(--mut)">${sub}</div></div><button type="button" class="sw ${pdfO[k] ? 'on' : ''}" role="switch" aria-checked="${pdfO[k]}" aria-label="${t}" onclick="pdfSet('${k}',${!pdfO[k]})"><i></i></button></div>`;
+  $('sheet').innerHTML = `<h3>Unduh laporan PDF<button onclick="closeOv()" aria-label="Tutup">×</button></h3>
+  <div class="seg" style="margin:0 0 10px"><button class="${pdfO.per === 'bulan' ? 'on' : ''}" onclick="pdfSet('per','bulan')">Per bulan</button><button class="${pdfO.per === 'tahun' ? 'on' : ''}" onclick="pdfSet('per','tahun')">Semua bulan</button></div>
+  <div class="mnav"><button onclick="pdfNav(-1)" aria-label="Sebelumnya">‹</button><b>${pdfO.per === 'bulan' ? monLabel(pdfO.k) : 'Tahun ' + pdfO.y}</b><button onclick="pdfNav(1)" aria-label="Berikutnya">›</button></div>
+  <p style="color:var(--mut);font-size:12.5px;margin:0 2px 10px;line-height:1.5">${pdfO.per === 'bulan' ? 'Laporan satu bulan lengkap dengan rincian transaksi.' : 'Rekap seluruh bulan pada tahun ini, dikelompokkan per bulan.'}</p>
+  <div class="card" style="padding:0 12px">${opt('bukti', 'Sertakan foto bukti pengeluaran', 'Foto struk ditampilkan di halaman lampiran').replace('border-top:1px solid var(--ln)', 'border-top:0')}${opt('iuran', 'Ringkasan iuran', 'Hanya total terkumpul, tanpa nama anggota')}${opt('ttd', 'Tanda tangan &amp; stempel', 'Mengikuti pengaturan yang sudah ada')}</div>
+  <div style="color:var(--mut);font-size:12.5px;margin:10px 2px 0;line-height:1.5">${l.length} transaksi${pdfO.bukti ? ' · ' + fs.length + ' foto bukti' : ''} · perkiraan ukuran ${fmtSize(bytes)}</div>
+  <button class="btn" id="pdfGo" style="margin-top:12px" onclick="pdfDownload()" ${pdfO.busy || !l.length ? 'disabled' : ''}>${l.length ? 'Unduh PDF' : 'Tidak ada transaksi'}</button>`;
+}
+async function pdfDownload() {
+  if (!isAdmin || pdfO.busy) return; const l = pdfScope(); if (!l.length) return toast('Tidak ada transaksi pada periode ini.');
+  pdfO.busy = true; const lab = t => { const b = $('pdfGo'); if (b) { b.textContent = t; b.disabled = true; } }; lab('Menyiapkan…');
+  const jp = new Map(); let fail = 0;
+  try {
+    const fs = pdfO.bukti ? pdfFotos(l) : [];
+    for (let i = 0; i < fs.length; i++) {
+      lab('Memuat foto ' + (i + 1) + ' dari ' + fs.length + '…');
+      let j = null; try { const d = await lampGet(fs[i].a.id, 'img'); j = d && jpegInfo(atob(d.split(',')[1])); } catch (e) {}
+      if (j) jp.set(fs[i].a.id, j); else fail++;
+    }
+    lab('Menyusun PDF…'); await new Promise(r => setTimeout(r, 30));
+    const u8 = buildReport(Object.assign({}, pdfO), jp, fail), nm = pdfO.per === 'bulan' ? pdfO.k : 'tahun-' + pdfO.y;
+    dlBlob('pbmoney-laporan-' + nm + '.pdf', new Blob([u8], { type: 'application/pdf' })); toast('Laporan diunduh' + (fail ? ' · ' + fail + ' foto tidak dapat dimuat' : '')); pdfO.busy = false; closeOv();
+  } catch (e) { console.warn(e); pdfO.busy = false; toast('Gagal membuat laporan.'); if ($('pdfGo')) pdfDraw(); }
+}
+function buildReport(o, jp, fail) {
   const K = pdfKit(595.28, 841.89), M = 40, TW = 515, tw = K.tw, txt = K.txt, rect = K.rect, hl = K.hl, PH = K.PH;
   const C = { pri: [.122, .333, .839], ink: [.059, .106, .176], mut: [.345, .392, .502], in: [.051, .388, .753], out: [.784, .125, .18], zebra: [.957, .969, .992], line: [.882, .902, .941], white: [1, 1, 1], box: [.914, .941, 1] };
-  const tx = S.tx.filter(x => x.date.startsWith(k)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
-  const tin = sum(tx, 'in'), tout = sum(tx, 'out'), s0 = S.tx.filter(x => x.date.slice(0, 7) < k).reduce((a, x) => a + (x.type === 'in' ? x.amt : -x.amt), 0), s1 = s0 + tin - tout;
+  const yr = o.per === 'tahun', scope = yr ? String(o.y) : o.k, plab = yr ? 'Tahun ' + o.y : monLabel(o.k);
+  const tx = S.tx.filter(x => x.date.startsWith(scope)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  const tin = sum(tx, 'in'), tout = sum(tx, 'out'), s0 = S.tx.filter(x => x.date.slice(0, scope.length) < scope).reduce((a, x) => a + (x.type === 'in' ? x.amt : -x.amt), 0), s1 = s0 + tin - tout;
+  // Nomor bukti (hanya foto yang berhasil dimuat)
+  const bn = {}, BL = []; let nb = 0;
+  if (o.bukti) tx.forEach(x => { if (x.type === 'out') lampList(x.lamp).filter(a => a.tipe === 'img' && jp.has(a.id)).forEach(a => { nb++; (bn[x.id] = bn[x.id] || []).push(nb); BL.push({ n: nb, x, a, j: jp.get(a.id) }); }); });
+  const bukTag = x => bn[x.id] ? ' [Bukti ' + bn[x.id][0] + (bn[x.id].length > 1 ? '-' + bn[x.id][bn[x.id].length - 1] : '') + ']' : '';
   const LIM = PH - 50; let top = 0;
   const bar = () => rect(0, 0, K.PW, 6, C.pri);
   const ensure = h => { if (top + h > LIM) { K.newPage(); bar(); top = M; return true; } return false; };
   const right = (x2, tp, t, b, sz, c) => txt(x2 - tw(t, b, sz), tp, t, b, sz, c);
-  bar(); txt(M, M + 14, 'PBMoney', true, 20, C.pri); txt(M + tw('PBMoney', true, 20) + 12, M + 14, 'Laporan Keuangan Bulanan', true, 12, C.ink);
+  bar(); txt(M, M + 14, 'PBMoney', true, 20, C.pri); txt(M + tw('PBMoney', true, 20) + 12, M + 14, yr ? 'Laporan Keuangan Tahunan' : 'Laporan Keuangan Bulanan', true, 12, C.ink);
   right(M + TW, M + 12, 'Dicetak: ' + fmtDate(today()), false, 8, C.mut);
-  txt(M, M + 32, 'Periode: ' + monLabel(k), false, 10, C.mut); txt(M, M + 46, PGY_NAMA, false, 9, C.mut);
+  txt(M, M + 32, 'Periode: ' + plab, false, 10, C.mut); txt(M, M + 46, PGY_NAMA, false, 9, C.mut);
   top = M + 62;
   const bw = (TW - 24) / 4;
-  [['Saldo awal', rp(s0), C.ink], ['Kas masuk', rp(tin), C.in], ['Kas keluar', rp(tout), C.out], ['Saldo akhir', rp(s1), C.ink]].forEach(([l, v, c], i) => { const x = M + i * (bw + 8); rect(x, top, bw, 46, C.box); txt(x + 8, top + 15, l, false, 8, C.mut); txt(x + 8, top + 34, v, true, 11, c); });
+  [['Saldo awal', rp(s0), C.ink], ['Kas masuk', rp(tin), C.in], ['Kas keluar', rp(tout), C.out], ['Saldo akhir', rp(s1), C.ink]].forEach(([l, v, c], i) => { const x = M + i * (bw + 8); rect(x, top, bw, 46, C.box); txt(x + 8, top + 15, l, false, 8, C.mut); txt(x + 8, top + 34, v, true, 10.5, c); });
   top += 62;
   const sec = t => { ensure(44); txt(M, top + 10, t, true, 11, C.ink); hl(M, M + TW, top + 16, C.pri); top += 26; };
+  const mons = [...new Set(tx.map(x => x.date.slice(0, 7)))];
+  if (yr) {
+    sec('Rekap per bulan');
+    const X = [M + 230, M + 340, M + TW - 6], hd = () => { rect(M, top - 4, TW, 18, C.pri); txt(M + 6, top + 9, 'Bulan', true, 8.5, C.white); ['Masuk', 'Keluar', 'Saldo akhir'].forEach((t, i) => right(X[i], top + 9, t, true, 8.5, C.white)); };
+    ensure(40); hd(); let run = s0;
+    mons.forEach((q, i) => { const l = tx.filter(x => x.date.startsWith(q)), a = sum(l, 'in'), b = sum(l, 'out'); run += a - b; if (ensure(20)) hd(); if (i % 2 === 0) rect(M, top - 4, TW, 17, C.zebra); txt(M + 6, top + 8, monLabel(q), false, 9, C.ink); right(X[0], top + 8, rp(a), false, 9, C.in); right(X[1], top + 8, rp(b), false, 9, C.out); right(X[2], top + 8, rp(run), true, 9, C.ink); top += 17; });
+    ensure(22); hl(M, M + TW, top - 2, C.line); txt(M + 6, top + 12, 'Jumlah', true, 9.5, C.ink); right(X[0], top + 12, rp(tin), true, 9.5, C.in); right(X[1], top + 12, rp(tout), true, 9.5, C.out); top += 28;
+  }
   const catTable = (t, tot, c) => {
-    const o = {}; tx.filter(x => x.type === t).forEach(x => o[x.cat] = (o[x.cat] || 0) + x.amt);
-    const rows = Object.entries(o).sort((a, b) => b[1] - a[1]);
+    const ob = {}; tx.filter(x => x.type === t).forEach(x => ob[x.cat] = (ob[x.cat] || 0) + x.amt);
+    const rows = Object.entries(ob).sort((a, b) => b[1] - a[1]);
     sec(t === 'in' ? 'Kas masuk per kategori' : 'Kas keluar per kategori');
     if (!rows.length) { txt(M, top + 6, 'Tidak ada data.', false, 9, C.mut); top += 18; return; }
     rows.forEach(([n, v], i) => { ensure(18); if (i % 2 === 0) rect(M, top - 4, TW, 17, C.zebra); txt(M + 6, top + 8, n, false, 9, C.ink); right(M + TW - 70, top + 8, Math.round(v / tot * 100) + '%', false, 9, C.mut); right(M + TW - 6, top + 8, rp(v), true, 9, c); top += 17; });
@@ -1681,55 +1747,71 @@ function buildMonthly(k) {
   sec('Rincian transaksi');
   const cx = [M + 6, M + 66], RX = [M + TW - 100, M + TW - 6];
   const th = () => { rect(M, top - 4, TW, 18, C.pri); txt(cx[0], top + 9, 'Tanggal', true, 8.5, C.white); txt(cx[1], top + 9, 'Uraian', true, 8.5, C.white); right(RX[0], top + 9, 'Masuk', true, 8.5, C.white); right(RX[1], top + 9, 'Keluar', true, 8.5, C.white); top += 18; };
-  if (!tx.length) { txt(M, top + 6, 'Tidak ada transaksi pada bulan ini.', false, 9, C.mut); top += 22; }
-  else {
-    ensure(40); th();
-    tx.forEach((x, i) => {
-      const ln = pdfWrap(x.cat + (x.party ? ' - ' + x.party : '') + (x.note ? ' (' + x.note + ')' : ''), false, 8.5, 262).slice(0, 4), h = ln.length * 10.5 + 8;
-      if (ensure(h + 4)) th();
-      if (i % 2 === 0) rect(M, top - 4, TW, h, C.zebra);
-      txt(cx[0], top + 7, fmtDate(x.date), false, 8.5, C.ink); ln.forEach((l, j) => txt(cx[1], top + 7 + j * 10.5, l, false, 8.5, C.ink));
-      right(x.type === 'in' ? RX[0] : RX[1], top + 7, rp(x.amt), true, 8.5, x.type === 'in' ? C.in : C.out); top += h;
-    });
-    ensure(22); hl(M, M + TW, top - 2, C.line); txt(cx[1], top + 12, 'Jumlah', true, 9, C.ink); right(RX[0], top + 12, rp(tin), true, 9, C.in); right(RX[1], top + 12, rp(tout), true, 9, C.out); top += 26;
-  }
-  // Iuran & tunggakan sampai bulan ini
-  const mem = S.members.filter(m => m.since <= k);
-  if (mem.length) {
-    const rows = mem.map(m => ({ m, st: stOf(m, k), ks: monRange(m.since, k).filter(q => stOf(m, q).s === 'belum') }));
-    const act = rows.filter(r => r.st.s !== 'cuti'), lunas = rows.filter(r => r.st.s === 'lunas'), target = act.reduce((a, r) => a + r.m.amt, 0), got = lunas.reduce((a, r) => a + r.st.p.amt, 0);
-    sec('Iuran anggota');
-    ensure(20); txt(M + 6, top + 6, `Lunas ${lunas.length} dari ${act.length} anggota aktif${rows.length - act.length ? ' (' + (rows.length - act.length) + ' cuti)' : ''}  |  Terkumpul ${rp(got)} dari target ${rp(target)}`, false, 9, C.ink); top += 22;
-    const tg = rows.filter(r => r.ks.length).sort((a, b) => b.ks.length - a.ks.length || a.m.name.localeCompare(b.m.name, 'id'));
-    if (!tg.length) { txt(M + 6, top + 6, 'Tidak ada tunggakan sampai ' + monLabel(k) + '.', false, 9, C.mut); top += 22; }
-    else {
-      const h2 = () => { rect(M, top - 4, TW, 18, C.pri); txt(M + 6, top + 9, 'Anggota yang menunggak', true, 8.5, C.white); txt(M + 170, top + 9, 'Bulan', true, 8.5, C.white); txt(M + 215, top + 9, 'Rincian', true, 8.5, C.white); right(M + TW - 6, top + 9, 'Nominal', true, 8.5, C.white); top += 18; };
-      ensure(40); h2();
-      tg.forEach((r, i) => {
-        const ms = r.ks.slice(0, 9).map(shortMon).join(', ') + (r.ks.length > 9 ? ' +' + (r.ks.length - 9) + ' lagi' : ''), ln = pdfWrap(ms, false, 8.5, 215).slice(0, 3), h = Math.max(1, ln.length) * 10.5 + 8;
-        if (ensure(h + 4)) h2();
-        if (i % 2 === 0) rect(M, top - 4, TW, h, C.zebra);
-        txt(M + 6, top + 7, r.m.name, false, 8.5, C.ink); txt(M + 170, top + 7, String(r.ks.length), false, 8.5, C.ink); ln.forEach((l, j) => txt(M + 215, top + 7 + j * 10.5, l, false, 8.5, C.ink)); right(M + TW - 6, top + 7, rp(r.ks.length * r.m.amt), true, 8.5, C.out); top += h;
-      });
-      const tt = tg.reduce((a, r) => a + r.ks.length * r.m.amt, 0); ensure(22); hl(M, M + TW, top - 2, C.line); txt(M + 6, top + 12, 'Total tunggakan', true, 9, C.ink); right(M + TW - 6, top + 12, rp(tt), true, 9, C.out); top += 26;
+  const rowsOf = arr => arr.forEach((x, i) => {
+    const ln = pdfWrap(x.cat + (x.party ? ' - ' + x.party : '') + (x.note ? ' (' + x.note + ')' : '') + bukTag(x), false, 8.5, 262).slice(0, 4), h = ln.length * 10.5 + 8;
+    if (ensure(h + 4)) th();
+    if (i % 2 === 0) rect(M, top - 4, TW, h, C.zebra);
+    txt(cx[0], top + 7, fmtDate(x.date), false, 8.5, C.ink); ln.forEach((l, j) => txt(cx[1], top + 7 + j * 10.5, l, false, 8.5, C.ink));
+    right(x.type === 'in' ? RX[0] : RX[1], top + 7, rp(x.amt), true, 8.5, x.type === 'in' ? C.in : C.out); top += h;
+  });
+  const jml = arr => { ensure(22); hl(M, M + TW, top - 2, C.line); txt(cx[1], top + 12, 'Jumlah', true, 9, C.ink); right(RX[0], top + 12, rp(sum(arr, 'in')), true, 9, C.in); right(RX[1], top + 12, rp(sum(arr, 'out')), true, 9, C.out); top += 26; };
+  if (!tx.length) { txt(M, top + 6, 'Tidak ada transaksi pada periode ini.', false, 9, C.mut); top += 22; }
+  else if (!yr) { ensure(40); top += 4; th(); rowsOf(tx); jml(tx); }
+  else mons.forEach(q => { const arr = tx.filter(x => x.date.startsWith(q)); ensure(60); txt(M + 6, top + 8, monLabel(q), true, 9.5, C.pri); top += 18; th(); rowsOf(arr); jml(arr); });
+  if (nb) { ensure(16); txt(M + 6, top + 4, 'Tanda "Bukti n" merujuk ke foto pada halaman Lampiran bukti.', false, 8, C.mut); top += 20; }
+  // Ringkasan iuran: hanya total, tanpa nama anggota / status menunggak / cuti
+  if (o.iuran && S.members.length) {
+    const per = q => { const l = S.members.filter(m => m.since <= q).map(m => stOf(m, q)).filter(z => z.s === 'lunas'); return { n: l.length, amt: l.reduce((a, z) => a + z.p.amt, 0) }; };
+    sec('Ringkasan iuran');
+    if (!yr) {
+      const r = per(o.k), w2 = (TW - 8) / 2; ensure(50);
+      [['Iuran terkumpul', rp(r.amt)], ['Anggota yang sudah membayar', r.n + ' anggota']].forEach(([l, v], i) => { const x = M + i * (w2 + 8); rect(x, top, w2, 42, C.box); txt(x + 8, top + 15, l, false, 8, C.mut); txt(x + 8, top + 33, v, true, 11, C.in); });
+      top += 58;
+    } else {
+      const ks = monRange(o.y + '-01', o.y + '-12').filter(q => q <= nowK() && S.members.some(m => m.since <= q)), X = [M + 260, M + TW - 6];
+      const hd = () => { rect(M, top - 4, TW, 18, C.pri); txt(M + 6, top + 9, 'Bulan', true, 8.5, C.white); right(X[0], top + 9, 'Anggota membayar', true, 8.5, C.white); right(X[1], top + 9, 'Iuran terkumpul', true, 8.5, C.white); };
+      if (!ks.length) { txt(M + 6, top + 6, 'Belum ada data iuran.', false, 9, C.mut); top += 22; }
+      else { ensure(40); hd(); let ta = 0; ks.forEach((q, i) => { const r = per(q); ta += r.amt; if (ensure(20)) hd(); if (i % 2 === 0) rect(M, top - 4, TW, 17, C.zebra); txt(M + 6, top + 8, monLabel(q), false, 9, C.ink); right(X[0], top + 8, r.n + ' anggota', false, 9, C.ink); right(X[1], top + 8, rp(r.amt), true, 9, C.in); top += 17; }); ensure(22); hl(M, M + TW, top - 2, C.line); txt(M + 6, top + 12, 'Jumlah', true, 9.5, C.ink); right(X[1], top + 12, rp(ta), true, 9.5, C.in); top += 28; }
     }
   }
-  // Tanda tangan: 2 orang kiri-kanan; 3-4 orang: pertama di atas tengah, sisanya berjajar di bawah
-  const TT = sigList(), nS = TT.length, rowsS = nS >= 3 ? 2 : 1, SH = 98;
-  ensure(rowsS * SH + 24); top += 14;
-  const POS = nS === 2 ? [{ cx: M + TW * .22, row: 0 }, { cx: M + TW * .78, row: 0 }] : [{ cx: M + TW / 2, row: 0 }].concat(Array.from({ length: nS - 1 }, (_, i) => ({ cx: M + TW * (i + .5) / (nS - 1), row: 1 })));
-  const LN = TT.map(g => [g.sapa, g.jabatan, g.nama ? '( ' + g.nama + ' )' : '']);
-  TT.forEach((g, i) => { const base = top + POS[i].row * SH, c = (t, tp) => t && txt(POS[i].cx - tw(t, false, 10) / 2, tp, t, false, 10, C.ink); c(LN[i][0], base + 10); c(LN[i][1], base + 23); c(LN[i][2], base + SH - 6); });
-  if (S.stempel !== false && STAMP_B64) {
-    const w0 = Math.max(0, ...LN[0].map(t => tw(t, false, 10)));
-    if (nS === 2) { const wR = Math.max(0, ...LN[1].map(t => tw(t, false, 10))), gap = (POS[1].cx - wR / 2 - 8) - (POS[0].cx + w0 / 2 + 8), D = Math.min(76, gap); if (D >= 40) K.stamp(D, POS[1].cx - wR / 2 - 8 - D / 2, top + 54); }
-    else K.stamp(76, POS[0].cx + w0 / 2 + 8 + 38, top + 54);
+  // Tanda tangan
+  if (o.ttd) {
+    const TT = sigList(), nS = TT.length, rowsS = nS >= 3 ? 2 : 1, SH = 98;
+    ensure(rowsS * SH + 24); top += 14;
+    const POS = nS === 2 ? [{ cx: M + TW * .22, row: 0 }, { cx: M + TW * .78, row: 0 }] : [{ cx: M + TW / 2, row: 0 }].concat(Array.from({ length: nS - 1 }, (_, i) => ({ cx: M + TW * (i + .5) / (nS - 1), row: 1 })));
+    const LN = TT.map(g => [g.sapa, g.jabatan, g.nama ? '( ' + g.nama + ' )' : '']);
+    TT.forEach((g, i) => { const base = top + POS[i].row * SH, c = (t, tp) => t && txt(POS[i].cx - tw(t, false, 10) / 2, tp, t, false, 10, C.ink); c(LN[i][0], base + 10); c(LN[i][1], base + 23); c(LN[i][2], base + SH - 6); });
+    if (S.stempel !== false && STAMP_B64) {
+      const w0 = Math.max(0, ...LN[0].map(t => tw(t, false, 10)));
+      if (nS === 2) { const wR = Math.max(0, ...LN[1].map(t => tw(t, false, 10))), gap = (POS[1].cx - wR / 2 - 8) - (POS[0].cx + w0 / 2 + 8), D = Math.min(76, gap); if (D >= 40) K.stamp(D, POS[1].cx - wR / 2 - 8 - D / 2, top + 54); }
+      else K.stamp(76, POS[0].cx + w0 / 2 + 8 + 38, top + 54);
+    }
+    top += rowsS * SH;
   }
-  return K.finish('PBMoney - Laporan Keuangan ' + monLabel(k), 'PBMoney - Laporan Keuangan ' + monLabel(k), M);
-}
-function exportMonthly() {
-  try { dlBlob('pbmoney-laporan-' + rep + '.pdf', new Blob([buildMonthly(rep)], { type: 'application/pdf' })); toast('Laporan ' + monLabel(rep) + ' diunduh'); }
-  catch (e) { console.warn(e); toast('Gagal membuat laporan.'); }
+  // Lampiran bukti pengeluaran (2 kolom)
+  if (BL.length) {
+    K.newPage(); bar(); top = M; sec('Lampiran bukti pengeluaran');
+    const CW = (TW - 12) / 2, IH = 168, CH = IH + 54; let rowTop = 0;
+    BL.forEach((b, i) => {
+      const col = i % 2; if (col === 0) { ensure(CH); rowTop = top; }
+      const x0 = M + col * (CW + 12), bw2 = CW - 12, r = Math.min(bw2 / b.j.w, IH / b.j.h), dw = b.j.w * r, dh = b.j.h * r;
+      const cap = pdfWrap(fmtDate(b.x.date) + ' - ' + b.x.cat + (b.x.party ? ' - ' + b.x.party : '') + (b.x.note ? ' (' + b.x.note + ')' : ''), false, 8, CW - 12).slice(0, 2);
+      rect(x0, rowTop, CW, CH, C.zebra); rect(x0 + 6, rowTop + 6, bw2, IH, C.white);
+      K.image(b.j, x0 + 6 + (bw2 - dw) / 2, rowTop + 6 + (IH - dh) / 2, dw, dh);
+      txt(x0 + 6, rowTop + IH + 20, 'Bukti ' + b.n + '  |  ' + rp(b.x.amt), true, 8.5, C.ink);
+      cap.forEach((l, j) => txt(x0 + 6, rowTop + IH + 31 + j * 10, l, false, 8, C.mut));
+      if (col === 1 || i === BL.length - 1) top = rowTop + CH + 10;
+    });
+  }
+  // Catatan lampiran: foto gagal dimuat & file non-foto
+  const files = []; if (o.bukti) tx.forEach(x => { if (x.type === 'out') lampList(x.lamp).filter(a => a.tipe !== 'img').forEach(a => files.push({ x, a })); });
+  if (o.bukti && (files.length || fail)) {
+    sec('Catatan lampiran');
+    if (fail) { ensure(16); txt(M + 6, top + 6, fail + ' foto tidak dapat dimuat dan tidak ditampilkan.', false, 9, C.ink); top += 16; }
+    files.slice(0, 20).forEach(f => { ensure(16); txt(M + 6, top + 6, pdfWrap(fmtDate(f.x.date) + ' - ' + f.x.cat + ': ' + f.a.nama + ' (file, isi tidak ditampilkan)', false, 8.5, TW - 12)[0], false, 8.5, C.ink); top += 14; });
+    if (files.length > 20) { ensure(16); txt(M + 6, top + 6, '+ ' + (files.length - 20) + ' file lainnya', false, 8.5, C.mut); top += 14; }
+  }
+  return K.finish('PBMoney - Laporan Keuangan ' + plab, 'PBMoney - Laporan Keuangan ' + plab, M);
 }
 
 // ══════════ TUNGGAKAN & REKAP TAHUNAN IURAN ══════════
