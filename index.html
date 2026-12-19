@@ -367,7 +367,7 @@ const canE = f => isAdmin || (isSek && SEK_OK.includes(f));
 const fbReady = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'].every(k => firebaseConfig[k]);
 
 const MNAME = 'pbmoney:mname';
-const APP_VER = 'v13 · 13 Des 2026 · unduh PDF anggota per kategori';
+const APP_VER = 'v14 · 13 Des 2026 · salin daftar anggota';
 const KEY = 'pbmoney:state', BK = 'pbmoney:backups', PREF = 'pbmoney:prefs', ROLE = 'pbmoney:role', FOTO = 'pbmoney:foto', LAMP = 'pbmoney:lamp';
 function store(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Gagal menyimpan: penyimpanan browser penuh atau dimatikan.'); return false; } }
@@ -2227,12 +2227,35 @@ function nmChipsDraw() {
   const c = $('nmChips'); if (!c) return; const anySel = nmKatSel().length;
   c.innerHTML = `<button type="button" class="chipb ${anySel ? '' : 'on'}" style="flex:none" onclick="nmKatTog('__all')">Semua ${S.members.length}</button>` +
     KAT_ORD.filter(k => S.members.some(m => katKey(m) === k)).map(k => `<button type="button" class="chipb ${nmKat[k] ? 'on' : ''}" style="flex:none" onclick="nmKatTog('${k}')">${esc(katLab(k))} ${S.members.filter(m => katKey(m) === k).length}</button>`).join('');
-  const b = $('nmPdf'); if (b) { b.textContent = 'Unduh PDF (' + nmKatMem().length + ')'; b.disabled = !S.members.length; }
+  const b = $('nmPdf'); if (b) { b.textContent = 'Unduh PDF (' + nmKatMem().length + ')'; b.disabled = !S.members.length; } const c2 = $('nmCopy'); if (c2) c2.disabled = !S.members.length;
 }
 function nmPdf() {
   if (!isAdmin) return; const mem = nmKatMem(); if (!mem.length) return toast('Belum ada anggota untuk diunduh.');
   const sel = nmKatSel(), slug = sel.length ? sel.map(k => k || 'tanpa-kategori').join('-') : 'semua';
   try { dlBlob('pbmoney-anggota-' + slug + '.pdf', new Blob([buildMembersPdf(mem, sel)], { type: 'application/pdf' })); toast('Daftar anggota diunduh'); } catch (e) { console.warn(e); toast('Gagal membuat PDF.'); }
+}
+// Teks daftar anggota untuk disalin (format WhatsApp: *tebal*). Per kategori: nominal, total, lalu nama anggota bernomor mulai 1.
+function buildMembersText(mem) {
+  const out = ['*DAFTAR ANGGOTA*']; let all = 0, tot = 0, grp = 0;
+  KAT_ORD.forEach(k => {
+    const l = mem.filter(m => katKey(m) === k); if (!l.length) return;
+    const cnt = {}; l.forEach(m => { cnt[m.amt] = (cnt[m.amt] || 0) + 1; });
+    const base = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || a - b)[0], amts = l.map(m => m.amt), lo = Math.min(...amts), hi = Math.max(...amts), sm = amts.reduce((a, b) => a + b, 0);
+    all += l.length; tot += sm; grp++;
+    out.push('', '*' + katLab(k) + '*', 'Nominal: ' + (lo === hi ? rp(lo) : rp(lo) + ' - ' + rp(hi)) + ' / bulan', 'Total: ' + rp(sm) + ' (' + l.length + ' anggota)');
+    l.forEach((m, i) => out.push((i + 1) + '. ' + m.name.trim() + (m.amt !== base ? ' (' + rp(m.amt) + ')' : '')));
+  });
+  if (grp > 1) out.push('', '*Total semua*: ' + all + ' anggota - ' + rp(tot) + ' / bulan');
+  return out.join('\n');
+}
+async function nmCopy() {
+  if (!isAdmin) return; const mem = nmKatMem(); if (!mem.length) return toast('Belum ada anggota untuk disalin.');
+  const t = buildMembersText(mem); let ok = false;
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) {}
+  if (!ok) { try { const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length); ok = document.execCommand('copy'); ta.remove(); } catch (e) {} }
+  const b = $('nmCopy');
+  if (ok) { toast('Daftar anggota disalin'); if (b) { b.textContent = 'Tersalin ✓'; setTimeout(() => { const b2 = $('nmCopy'); if (b2) b2.textContent = 'Salin'; }, 1800); } }
+  else toast('Gagal menyalin. Coba lagi.');
 }
 // PDF daftar anggota: dikelompokkan per kategori, nomor urut dimulai dari 1 di tiap kategori. Tanpa status cuti/tunggakan dan tanpa "mulai iuran".
 function buildMembersPdf(mem, sel) {
@@ -2268,7 +2291,7 @@ function openNamaAnggota() {
     <p style="color:var(--mut);font-size:12.5px;margin:10px 2px;line-height:1.5">Daftar diambil dari menu Paguyuban. Perubahan di sini langsung ikut di Paguyuban, begitu pula sebaliknya.</p>
     <div class="card" id="nmList" style="padding:2px 12px"></div>
     <div id="nmSum" style="color:var(--mut);font-size:12.5px;margin:10px 2px 0"></div></div>
-    <div class="nmF" style="display:flex;gap:8px"><button class="btn sec" id="nmPdf" style="flex:1;width:auto;min-width:0;font-size:13px" onclick="nmPdf()">Unduh PDF</button><button class="btn sec" style="flex:1.4;width:auto;min-width:0;font-size:13px" onclick="closeOv();go('agr')">Tambah / ubah anggota di Paguyuban</button></div>`);
+    <div class="nmF"><div style="display:flex;gap:8px"><button class="btn sec" id="nmPdf" style="flex:1;width:auto;min-width:0;font-size:13px" onclick="nmPdf()">Unduh PDF</button><button class="btn sec" id="nmCopy" style="flex:1;width:auto;min-width:0;font-size:13px" onclick="nmCopy()">Salin</button></div><button class="btn sec" style="margin-top:8px;font-size:13px" onclick="closeOv();go('agr')">Tambah / ubah anggota di Paguyuban</button></div>`);
   $('sheet').classList.add('nm'); nmDraw();
 }
 function nmDraw() {
