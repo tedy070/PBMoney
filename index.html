@@ -367,7 +367,7 @@ const canE = f => isAdmin || (isSek && SEK_OK.includes(f));
 const fbReady = ['apiKey', 'authDomain', 'databaseURL', 'projectId', 'appId'].every(k => firebaseConfig[k]);
 
 const MNAME = 'pbmoney:mname';
-const APP_VER = 'v12 · 13 Des 2026 · rekap tahun untuk anggota';
+const APP_VER = 'v13 · 13 Des 2026 · unduh PDF anggota per kategori';
 const KEY = 'pbmoney:state', BK = 'pbmoney:backups', PREF = 'pbmoney:prefs', ROLE = 'pbmoney:role', FOTO = 'pbmoney:foto', LAMP = 'pbmoney:lamp';
 function store(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Gagal menyimpan: penyimpanan browser penuh atau dimatikan.'); return false; } }
@@ -2208,7 +2208,7 @@ function saveTtd() {
 }
 function resetTtd() { if (!isAdmin) return; S.ttd = []; S.stempel = true; save(); closeOv(); render(); toast('Dikembalikan ke bawaan'); }
 // ── Nama anggota (Pengaturan): daftar diambil dari Paguyuban (S.members), mulai iuran = m.since, Aktif/Cuti = m.cutis ──
-let nmQ = '';
+let nmQ = '', nmKat = {};
 const nowK = () => ym(new Date());
 const nmAktif = () => S.members.filter(m => !cutiOf(m, nowK())).length;
 function nmMonths() {
@@ -2216,24 +2216,66 @@ function nmMonths() {
   const lo = [shiftM(k, -24), ...sn].sort()[0], hi = [shiftM(k, 12), ...sn].sort().slice(-1)[0];
   return monRange(lo, hi);
 }
+const KAT_ORD = ['kampung', 'dn', 'ln', 'lain', ''];
+const katKey = m => KERJA[m.kerja] ? m.kerja : '';
+const katLab = k => k ? KERJA[k].s : 'Tanpa kategori';
+const nmKatSel = () => KAT_ORD.filter(k => nmKat[k]);
+const nmKatOk = m => { const a = nmKatSel(); return !a.length || a.includes(katKey(m)); };
+const nmKatMem = () => S.members.filter(nmKatOk).sort((a, b) => a.name.localeCompare(b.name, 'id'));
+function nmKatTog(k) { if (k === '__all') nmKat = {}; else nmKat[k] = !nmKat[k]; nmDraw(); }
+function nmChipsDraw() {
+  const c = $('nmChips'); if (!c) return; const anySel = nmKatSel().length;
+  c.innerHTML = `<button type="button" class="chipb ${anySel ? '' : 'on'}" style="flex:none" onclick="nmKatTog('__all')">Semua ${S.members.length}</button>` +
+    KAT_ORD.filter(k => S.members.some(m => katKey(m) === k)).map(k => `<button type="button" class="chipb ${nmKat[k] ? 'on' : ''}" style="flex:none" onclick="nmKatTog('${k}')">${esc(katLab(k))} ${S.members.filter(m => katKey(m) === k).length}</button>`).join('');
+  const b = $('nmPdf'); if (b) { b.textContent = 'Unduh PDF (' + nmKatMem().length + ')'; b.disabled = !S.members.length; }
+}
+function nmPdf() {
+  if (!isAdmin) return; const mem = nmKatMem(); if (!mem.length) return toast('Belum ada anggota untuk diunduh.');
+  const sel = nmKatSel(), slug = sel.length ? sel.map(k => k || 'tanpa-kategori').join('-') : 'semua';
+  try { dlBlob('pbmoney-anggota-' + slug + '.pdf', new Blob([buildMembersPdf(mem, sel)], { type: 'application/pdf' })); toast('Daftar anggota diunduh'); } catch (e) { console.warn(e); toast('Gagal membuat PDF.'); }
+}
+// PDF daftar anggota: dikelompokkan per kategori, nomor urut dimulai dari 1 di tiap kategori. Tanpa status cuti/tunggakan dan tanpa "mulai iuran".
+function buildMembersPdf(mem, sel) {
+  const K = pdfKit(595.28, 841.89), M = 40, TW = 515, tw = K.tw, txt = K.txt, rect = K.rect, hl = K.hl, PH = K.PH;
+  const C = { pri: [.122, .333, .839], ink: [.059, .106, .176], mut: [.345, .392, .502], zebra: [.957, .969, .992], line: [.882, .902, .941], white: [1, 1, 1] };
+  const LIM = PH - 50; let top = 0;
+  const bar = () => rect(0, 0, K.PW, 6, C.pri);
+  const ensure = h => { if (top + h > LIM) { K.newPage(); bar(); top = M; return true; } return false; };
+  const right = (x2, tp, t, b, sz, c) => txt(x2 - tw(t, b, sz), tp, t, b, sz, c);
+  bar(); txt(M, M + 14, 'PBMoney', true, 20, C.pri); txt(M + tw('PBMoney', true, 20) + 12, M + 14, 'Daftar Anggota', true, 12, C.ink);
+  right(M + TW, M + 12, 'Dicetak: ' + fmtDate(today()), false, 8, C.mut);
+  txt(M, M + 32, 'Kategori: ' + (sel.length ? sel.map(katLab).join(', ') : 'Semua kategori') + '  |  ' + mem.length + ' anggota', false, 10, C.mut); txt(M, M + 46, PGY_NAMA, false, 9, C.mut);
+  top = M + 66;
+  const th = () => { rect(M, top - 4, TW, 18, C.pri); txt(M + 8, top + 9, 'No', true, 8.5, C.white); txt(M + 44, top + 9, 'Nama', true, 8.5, C.white); right(M + TW - 8, top + 9, 'Iuran per bulan', true, 8.5, C.white); top += 18; };
+  KAT_ORD.forEach(k => {
+    const l = mem.filter(m => katKey(m) === k); if (!l.length) return;
+    ensure(70); txt(M, top + 10, katLab(k), true, 11, C.ink); right(M + TW, top + 10, l.length + ' anggota  |  ' + rp(l.reduce((a, m) => a + m.amt, 0)) + ' / bulan', false, 8.5, C.mut); hl(M, M + TW, top + 16, C.pri); top += 28; th();
+    l.forEach((m, i) => { if (ensure(20)) th(); if (i % 2 === 0) rect(M, top - 4, TW, 17, C.zebra); txt(M + 8, top + 8, String(i + 1), false, 9, C.mut); txt(M + 44, top + 8, pdfWrap(m.name, false, 9, TW - 190)[0] || '', false, 9, C.ink); right(M + TW - 8, top + 8, rp(m.amt), true, 9, C.ink); top += 17; });
+    top += 16;
+  });
+  ensure(30); hl(M, M + TW, top - 4, C.line); txt(M + 8, top + 12, 'Total ' + mem.length + ' anggota', true, 10, C.ink); right(M + TW - 8, top + 12, rp(mem.reduce((a, m) => a + m.amt, 0)) + ' / bulan', true, 10, C.ink);
+  return K.finish('PBMoney - Daftar Anggota', 'PBMoney - Daftar Anggota', M);
+}
 function openNamaAnggota() {
-  if (!isAdmin) return; nmQ = '';
+  if (!isAdmin) return; nmQ = ''; nmKat = {};
   const ms = nmMonths(), k = nowK();
   openOv(`<h3 class="nmH">Nama anggota<button onclick="closeOv()" aria-label="Tutup">×</button></h3>
     <div class="nmB"><div class="card" style="padding:12px;margin-bottom:10px"><b style="font-size:13.5px">Mulai iuran untuk semua</b>
       <p style="color:var(--mut);font-size:12.5px;margin:2px 0 8px;line-height:1.45">Satu bulan untuk seluruh anggota sekaligus. Setelah itu tiap anggota masih bisa diubah sendiri.</p>
       <div style="display:flex;gap:8px"><select id="nmAll" style="flex:1">${ms.map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${monLabel(x)}</option>`).join('')}</select><button class="btn sec" style="width:auto;padding:0 16px;font-size:13px" onclick="nmApplyAll()">Terapkan</button></div></div>
     <input id="nmSearch" type="search" placeholder="Cari nama anggota…" autocomplete="off" oninput="nmQ=this.value;nmDraw()">
+    <div id="nmChips" style="display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px"></div>
     <p style="color:var(--mut);font-size:12.5px;margin:10px 2px;line-height:1.5">Daftar diambil dari menu Paguyuban. Perubahan di sini langsung ikut di Paguyuban, begitu pula sebaliknya.</p>
     <div class="card" id="nmList" style="padding:2px 12px"></div>
     <div id="nmSum" style="color:var(--mut);font-size:12.5px;margin:10px 2px 0"></div></div>
-    <div class="nmF"><button class="btn sec" style="font-size:13px" onclick="closeOv();go('agr')">Tambah / ubah anggota di Paguyuban</button></div>`);
+    <div class="nmF" style="display:flex;gap:8px"><button class="btn sec" id="nmPdf" style="flex:1;width:auto;min-width:0;font-size:13px" onclick="nmPdf()">Unduh PDF</button><button class="btn sec" style="flex:1.4;width:auto;min-width:0;font-size:13px" onclick="closeOv();go('agr')">Tambah / ubah anggota di Paguyuban</button></div>`);
   $('sheet').classList.add('nm'); nmDraw();
 }
 function nmDraw() {
   const l = $('nmList'); if (!l) return;
   const q = nmQ.trim().toLowerCase(), k = nowK(), ms = nmMonths();
-  const mem = S.members.slice().sort((a, b) => a.name.localeCompare(b.name, 'id')).filter(m => !q || m.name.toLowerCase().includes(q));
+  const mem = S.members.slice().sort((a, b) => a.name.localeCompare(b.name, 'id')).filter(m => (!q || m.name.toLowerCase().includes(q)) && nmKatOk(m));
+  nmChipsDraw();
   l.innerHTML = mem.length ? mem.map(m => {
     const c = cutiOf(m, k), on = !c, opts = ms.includes(m.since) ? ms : [...ms, m.since].sort();
     return `<div style="padding:12px 0;border-top:1px solid var(--ln)" class="nmr">
